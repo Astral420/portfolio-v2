@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 416" role="img" aria-label="RyzenHV native Docker Desktop integration architecture diagram">
+  <style>
+    :root {
+      --box: #f6f4ec;
+      --box-stroke: #c9c3b2;
+      --zone-bg: #f1eee3;
+      --zone-stroke: #dcd7c8;
+      --text: #1e2430;
+      --secondary: #55606b;
+      --muted: #6b7280;
+      --accent: #4b9cd3;
+      --accent-text: #2e6f9e;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --box: #171718;
+        --box-stroke: #2a2a2d;
+        --zone-bg: #202021;
+        --zone-stroke: #343436;
+        --text: #d4d4d8;
+        --secondary: #a1a1aa;
+        --muted: #92929a;
+        --accent: #e85a5a;
+        --accent-text: #ef7777;
+      }
+    }
+  </style>
+  <rect x="0" y="0" width="940" height="416" fill="var(--box)" />
+  <rect x="10" y="10" width="920" height="96" rx="12" fill="var(--zone-bg)" fill-opacity="0.55" stroke="var(--zone-stroke)" stroke-dasharray="4 4" />
+  <text x="22" y="28" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="var(--muted)">INSTALL TIME — HYPERKIT PREPARATION</text>
+  <rect x="34" y="42" width="256" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="162" y="62.5" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">Docker HyperKit</text>
+  <text x="162" y="78" text-anchor="middle" font-size="9.8" fill="var(--secondary)">original binary</text>
+  <line x1="290" y1="66" x2="334" y2="66" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 340 66 l -7 -3.5 v 7 z" fill="var(--muted)" />
+  <rect x="342" y="42" width="256" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="470" y="62.5" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">rhv-hkpatch</text>
+  <text x="470" y="78" text-anchor="middle" font-size="9.8" fill="var(--secondary)">Mach-O pattern patch</text>
+  <line x1="598" y1="66" x2="642" y2="66" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 648 66 l -7 -3.5 v 7 z" fill="var(--muted)" />
+  <rect x="650" y="42" width="256" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="778" y="62.5" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">Patched copy</text>
+  <text x="778" y="78" text-anchor="middle" font-size="9.8" fill="var(--secondary)">ad-hoc re-signed</text>
+  <rect x="10" y="140" width="920" height="264" rx="12" fill="var(--zone-bg)" fill-opacity="0.35" stroke="var(--zone-stroke)" stroke-dasharray="4 4" />
+  <text x="22" y="158" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="var(--muted)">MACOS HOST — RUNTIME</text>
+  <rect x="24" y="166" width="574" height="224" rx="12" fill="var(--box)" fill-opacity="0.45" stroke="var(--zone-stroke)" stroke-dasharray="4 4" />
+  <text x="36" y="184" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="var(--muted)">USER SPACE</text>
+  <rect x="38" y="194" width="144" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="110" y="214.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Docker Desktop</text>
+  <text x="110" y="230" text-anchor="middle" font-size="9.8" fill="var(--secondary)">Intel build 4.97.0</text>
+  <line x1="110" y1="242" x2="110" y2="254" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 110 260 l -3.5 -7 h 7 z" fill="var(--muted)" />
+  <rect x="38" y="262" width="144" height="44" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="110" y="288" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">com.docker.backend</text>
+  <line x1="110" y1="306" x2="110" y2="318" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 110 324 l -3.5 -7 h 7 z" fill="var(--muted)" />
+  <rect x="38" y="326" width="144" height="44" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="110" y="352" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">HyperKit wrapper</text>
+  <path d="M 182 348 H 199 V 218 H 208" fill="none" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 214 218 l -7 -3.5 v 7 z" fill="var(--muted)" />
+  <rect x="214" y="194" width="130" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="279" y="214.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">HyperKit</text>
+  <text x="279" y="230" text-anchor="middle" font-size="9.8" fill="var(--secondary)">patched copy</text>
+  <line x1="279" y1="242" x2="279" y2="284" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+  <path d="M 279 290 l -3.5 -7 h 7 z" fill="var(--muted)" />
+  <rect x="240" y="258" width="78" height="16" rx="4" fill="var(--zone-bg)" fill-opacity="0.94" />
+  <text x="279" y="269.2" text-anchor="middle" font-size="9.5" font-weight="500" fill="var(--secondary)">runs guest VM</text>
+  <rect x="214" y="292" width="130" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="279" y="312.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text)">Linux VM guest</text>
+  <text x="279" y="328" text-anchor="middle" font-size="9.8" fill="var(--secondary)">Docker Engine</text>
+  <line x1="344" y1="218" x2="436" y2="218" stroke="var(--accent)" stroke-width="1.8" />
+  <path d="M 442 218 l -7 -3.5 v 7 z" fill="var(--accent)" />
+  <rect x="352" y="196" width="82" height="16" rx="4" fill="var(--zone-bg)" fill-opacity="0.94" />
+  <text x="393" y="207.2" text-anchor="middle" font-size="9.2" font-weight="500" fill="var(--accent-text)">calls public API</text>
+  <rect x="444" y="194" width="142" height="48" rx="8" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)" stroke-opacity="0.78" />
+  <text x="515" y="214.5" text-anchor="middle" font-size="10.8" font-weight="600" fill="var(--accent-text)">Hypervisor.framework</text>
+  <text x="515" y="230" text-anchor="middle" font-size="9.8" fill="var(--secondary)">user-space API</text>
+  <rect x="616" y="166" width="148" height="224" rx="12" fill="var(--box)" fill-opacity="0.45" stroke="var(--zone-stroke)" stroke-dasharray="4 4" />
+  <text x="628" y="184" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="var(--muted)">MACOS KERNEL</text>
+  <rect x="628" y="194" width="124" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="690" y="214.5" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">XNU hypervisor</text>
+  <text x="690" y="230" text-anchor="middle" font-size="9.8" fill="var(--secondary)">interface</text>
+  <line x1="690" y1="242" x2="690" y2="284" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 690 290 l -3.5 -7 h 7 z" fill="var(--muted)" />
+  <rect x="628" y="292" width="124" height="48" rx="8" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)" stroke-opacity="0.78" />
+  <text x="690" y="312.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--accent-text)">RyzenHV.kext</text>
+  <text x="690" y="328" text-anchor="middle" font-size="9.8" fill="var(--secondary)">native provider</text>
+  <rect x="782" y="166" width="134" height="224" rx="12" fill="var(--box)" fill-opacity="0.45" stroke="var(--zone-stroke)" stroke-dasharray="4 4" />
+  <text x="794" y="184" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="var(--muted)">HARDWARE</text>
+  <rect x="792" y="292" width="114" height="48" rx="8" fill="var(--box)" stroke="var(--box-stroke)" />
+  <text x="849" y="312.5" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">AMD Ryzen CPU</text>
+  <text x="849" y="328" text-anchor="middle" font-size="9.8" fill="var(--secondary)">AMD SVM</text>
+  <line x1="586" y1="218" x2="620" y2="218" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 626 218 l -7 -3.5 v 7 z" fill="var(--muted)" />
+  <line x1="752" y1="316" x2="784" y2="316" stroke="var(--muted)" stroke-width="1.5" />
+  <path d="M 790 316 l -7 -3.5 v 7 z" fill="var(--muted)" />
+  <path d="M 778 90 V 122 H 279 V 188" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+  <path d="M 279 194 l -3.5 -7 h 7 z" fill="var(--muted)" />
+  <rect x="460" y="114" width="136" height="16" rx="4" fill="var(--box)" fill-opacity="0.94" />
+  <text x="528" y="125.2" text-anchor="middle" font-size="9.5" font-weight="500" fill="var(--secondary)">patched copy is launched</text>
+</svg>

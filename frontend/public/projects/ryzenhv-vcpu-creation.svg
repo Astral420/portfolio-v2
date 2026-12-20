@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 804 980" role="img" aria-label="Sequence diagram of HyperKit requesting virtual CPU slots and RyzenHV validating and returning matching slots">
+  <style>
+    :root {
+      --box: #f6f4ec;
+      --box-stroke: #c9c3b2;
+      --zone-bg: #f1eee3;
+      --zone-stroke: #dcd7c8;
+      --text: #1e2430;
+      --secondary: #55606b;
+      --muted: #6b7280;
+      --accent: #4b9cd3;
+      --accent-text: #2e6f9e;
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --box: #171718;
+        --box-stroke: #2a2a2d;
+        --zone-bg: #202021;
+        --zone-stroke: #343436;
+        --text: #d4d4d8;
+        --secondary: #a1a1aa;
+        --muted: #92929a;
+        --accent: #e85a5a;
+        --accent-text: #ef7777;
+      }
+    }
+    .ll { stroke: var(--zone-stroke); stroke-width: 1.2; stroke-dasharray: 4 4; }
+    .msg { font-size: 9.8px; font-weight: 500; fill: var(--text); text-anchor: middle; }
+    .msga { font-size: 9.8px; font-weight: 600; fill: var(--accent-text); text-anchor: middle; }
+    .cond { font-size: 10.2px; font-weight: 600; fill: var(--secondary); }
+    .tag { font-size: 10px; font-weight: 700; fill: var(--text); text-anchor: middle; }
+  </style>
+  <rect x="0" y="0" width="804" height="980" fill="var(--box)" />
+  <line x1="64" y1="52" x2="64" y2="924" class="ll" />
+  <line x1="196" y1="52" x2="196" y2="924" class="ll" />
+  <line x1="328" y1="52" x2="328" y2="924" class="ll" />
+  <line x1="496" y1="52" x2="496" y2="924" class="ll" />
+  <line x1="716" y1="52" x2="716" y2="924" class="ll" />
+  <rect x="20" y="66" width="364" height="74" rx="8" fill="var(--zone-bg)" fill-opacity="0.45" stroke="var(--zone-stroke)" />
+  <path d="M 20 74 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="38" y="79" class="tag">par</text>
+  <text x="66" y="79.5" class="cond">[Concurrent vCPU creation]</text>
+  <rect x="144" y="152" width="424" height="74" rx="8" fill="var(--zone-bg)" fill-opacity="0.45" stroke="var(--zone-stroke)" />
+  <path d="M 144 160 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="162" y="165" class="tag">par</text>
+  <text x="190" y="165.5" class="cond">[Each thread requests its slot]</text>
+  <rect x="464" y="238" width="296" height="134" rx="8" fill="var(--zone-bg)" fill-opacity="0.45" stroke="var(--zone-stroke)" />
+  <path d="M 464 246 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="482" y="251" class="tag">par</text>
+  <text x="510" y="251.5" class="cond">[Read caller-provided hints]</text>
+  <rect x="448" y="384" width="336" height="476" rx="8" fill="var(--zone-bg)" fill-opacity="0.45" stroke="var(--zone-stroke)" />
+  <path d="M 448 392 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="466" y="397" class="tag">par</text>
+  <text x="494" y="397.5" class="cond">[Validate and assign]</text>
+  <rect x="464" y="436" width="304" height="188" rx="8" fill="var(--box)" fill-opacity="0.65" stroke="var(--zone-stroke)" />
+  <path d="M 464 444 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="482" y="449" class="tag">alt</text>
+  <text x="510" y="449.5" class="cond">[Hint valid and slot free]</text>
+  <line x1="464" y1="512" x2="768" y2="512" stroke="var(--zone-stroke)" stroke-dasharray="4 3" />
+  <text x="474" y="525" font-size="9.2" font-weight="600" fill="var(--muted)">[Hint unclear, out of range, or occupied]</text>
+  <rect x="464" y="660" width="304" height="188" rx="8" fill="var(--box)" fill-opacity="0.65" stroke="var(--zone-stroke)" />
+  <path d="M 464 668 q 0 -8 8 -8 h 30 v 14 l -5 5 h -33 z" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="482" y="673" class="tag">alt</text>
+  <text x="510" y="673.5" class="cond">[Hint valid and slot free]</text>
+  <line x1="464" y1="736" x2="768" y2="736" stroke="var(--zone-stroke)" stroke-dasharray="4 3" />
+  <text x="474" y="749" font-size="9.2" font-weight="600" fill="var(--muted)">[Hint unclear, out of range, or occupied]</text>
+  <g font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="17" y="12" width="94" height="40" rx="8" fill="var(--box)" stroke="var(--box-stroke)" /><text x="64" y="36" fill="var(--text)">HyperKit</text>
+    <rect x="140" y="12" width="112" height="40" rx="8" fill="var(--box)" stroke="var(--box-stroke)" /><text x="196" y="36" fill="var(--text)">vCPU thread 0</text>
+    <rect x="272" y="12" width="112" height="40" rx="8" fill="var(--box)" stroke="var(--box-stroke)" /><text x="328" y="36" fill="var(--text)">vCPU thread 1</text>
+    <rect x="415" y="12" width="162" height="40" rx="8" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)" stroke-opacity="0.78" /><text x="496" y="36" fill="var(--accent-text)">RyzenHV kernel ext.</text>
+    <rect x="655" y="12" width="122" height="40" rx="8" fill="var(--box)" stroke="var(--box-stroke)" /><text x="716" y="36" fill="var(--text)">vCPU slot table</text>
+  </g>
+  <line x1="64" y1="102" x2="191" y2="102" stroke="var(--muted)" stroke-width="1.3" /><path d="M 196 102 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="80" y="86" width="100" height="13" rx="3" fill="var(--zone-bg)" /><text x="130" y="95.5" class="msg">1. Start "vcpu:0"</text>
+  <line x1="64" y1="128" x2="323" y2="128" stroke="var(--muted)" stroke-width="1.3" /><path d="M 328 128 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="146" y="112" width="100" height="13" rx="3" fill="var(--zone-bg)" /><text x="196" y="121.5" class="msg">2. Start "vcpu:1"</text>
+  <line x1="196" y1="188" x2="491" y2="188" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 188 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="291" y="172" width="110" height="13" rx="3" fill="var(--zone-bg)" /><text x="346" y="181.5" class="msg">3. hv_vcpu_create()</text>
+  <line x1="328" y1="214" x2="491" y2="214" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 214 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="357" y="198" width="110" height="13" rx="3" fill="var(--zone-bg)" /><text x="412" y="207.5" class="msg">4. hv_vcpu_create()</text>
+  <g font-size="9.8" font-weight="500" fill="var(--text)">
+    <path d="M 496 266 H 524 V 280 H 501" fill="none" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 280 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><text x="532" y="276.5">5. copyin caller stack window</text>
+    <path d="M 496 292 H 524 V 306 H 501" fill="none" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 306 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><text x="532" y="302.5">6. Parse "vcpu:0" hint</text>
+    <path d="M 496 318 H 524 V 332 H 501" fill="none" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 332 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><text x="532" y="328.5">7. copyin caller stack window</text>
+    <path d="M 496 344 H 524 V 358 H 501" fill="none" stroke="var(--muted)" stroke-width="1.3" /><path d="M 496 358 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><text x="532" y="354.5">8. Parse "vcpu:1" hint</text>
+  </g>
+  <line x1="496" y1="424" x2="711" y2="424" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 424 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="518" y="408" width="176" height="13" rx="3" fill="var(--zone-bg)" /><text x="606" y="417.5" class="msg">9. Check slot 0: in range &amp; free?</text>
+  <line x1="716" y1="474" x2="501" y2="474" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="4 3" /><path d="M 496 474 l 6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="548" y="458" width="116" height="13" rx="3" fill="var(--box)" /><text x="606" y="467.5" class="msga">10. Slot 0 available</text>
+  <line x1="496" y1="499" x2="711" y2="499" stroke="var(--accent)" stroke-width="1.6" /><path d="M 716 499 l -6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="528" y="483" width="156" height="13" rx="3" fill="var(--box)" /><text x="606" y="492.5" class="msga">11. Assign slot 0 to thread 0</text>
+  <line x1="716" y1="547" x2="501" y2="547" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" /><path d="M 496 547 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="556" y="531" width="100" height="13" rx="3" fill="var(--box)" /><text x="606" y="540.5" class="msg">12. Hint unusable</text>
+  <line x1="496" y1="570" x2="711" y2="570" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 570 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="514" y="554" width="184" height="13" rx="3" fill="var(--box)" /><text x="606" y="563.5" class="msg">13. Find next free slot (fallback)</text>
+  <line x1="716" y1="593" x2="501" y2="593" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" /><path d="M 496 593 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="536" y="577" width="140" height="13" rx="3" fill="var(--box)" /><text x="606" y="586.5" class="msg">14. Return next free slot</text>
+  <line x1="496" y1="615" x2="711" y2="615" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 615 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="520" y="599" width="172" height="13" rx="3" fill="var(--box)" /><text x="606" y="608.5" class="msg">15. Assign fallback to thread 0</text>
+  <line x1="496" y1="648" x2="711" y2="648" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 648 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="514" y="632" width="184" height="13" rx="3" fill="var(--zone-bg)" /><text x="606" y="641.5" class="msg">16. Check slot 1: in range &amp; free?</text>
+  <line x1="716" y1="698" x2="501" y2="698" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="4 3" /><path d="M 496 698 l 6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="548" y="682" width="116" height="13" rx="3" fill="var(--box)" /><text x="606" y="691.5" class="msga">17. Slot 1 available</text>
+  <line x1="496" y1="723" x2="711" y2="723" stroke="var(--accent)" stroke-width="1.6" /><path d="M 716 723 l -6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="528" y="707" width="156" height="13" rx="3" fill="var(--box)" /><text x="606" y="716.5" class="msga">18. Assign slot 1 to thread 1</text>
+  <line x1="716" y1="771" x2="501" y2="771" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" /><path d="M 496 771 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="556" y="755" width="100" height="13" rx="3" fill="var(--box)" /><text x="606" y="764.5" class="msg">19. Hint unusable</text>
+  <line x1="496" y1="794" x2="711" y2="794" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 794 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="514" y="778" width="184" height="13" rx="3" fill="var(--box)" /><text x="606" y="787.5" class="msg">20. Find next free slot (fallback)</text>
+  <line x1="716" y1="817" x2="501" y2="817" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 3" /><path d="M 496 817 l 6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="536" y="801" width="140" height="13" rx="3" fill="var(--box)" /><text x="606" y="810.5" class="msg">21. Return next free slot</text>
+  <line x1="496" y1="839" x2="711" y2="839" stroke="var(--muted)" stroke-width="1.3" /><path d="M 716 839 l -6.5 -3.2 v 6.4 z" fill="var(--muted)" /><rect x="520" y="823" width="172" height="13" rx="3" fill="var(--box)" /><text x="606" y="832.5" class="msg">22. Assign fallback to thread 1</text>
+  <line x1="496" y1="886" x2="201" y2="886" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="4 3" /><path d="M 196 886 l 6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="266" y="870" width="160" height="13" rx="3" fill="var(--box)" /><text x="346" y="879.5" class="msga">23. Return allocated vCPU ID</text>
+  <line x1="496" y1="912" x2="333" y2="912" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="4 3" /><path d="M 328 912 l 6.5 -3.2 v 6.4 z" fill="var(--accent)" /><rect x="336" y="896" width="152" height="13" rx="3" fill="var(--box)" /><text x="412" y="905.5" class="msga">24. Return allocated vCPU ID</text>
+  <rect x="102" y="936" width="600" height="32" rx="8" fill="var(--zone-bg)" stroke="var(--zone-stroke)" />
+  <text x="402" y="956" text-anchor="middle" font-size="10.8" font-weight="500" fill="var(--secondary)">HyperKit receives the allocated slot IDs (PR #16 — open, unmerged).</text>
+</svg>
