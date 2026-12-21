@@ -575,6 +575,20 @@ a.bento-link:hover,
   width: 100%;
   min-height: 0;
   overflow: hidden;
+  text-align: right;
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .ascii-art {
+    font-size: clamp(5.8px, 0.85vw, 6.4px);
+    line-height: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  .ascii-art {
+    padding-right: 24px;
+  }
 }
 
 /* ============================================================
