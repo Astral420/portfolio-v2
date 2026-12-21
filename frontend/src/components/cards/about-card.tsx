@@ -1,5 +1,4 @@
 import { MapPin, Sparkles, Star } from "lucide-react";
-import Link from "next/link";
 import { SectionLabel, SubLabel } from "@/components/section-label";
 import { ASCII_ART } from "@/components/ascii-art";
 
@@ -8,8 +7,8 @@ const FACTS = [
   "Into streetwear and fashion",
   "Tinkering Wizard",
   "Coffee Addict",
-  "Wannabe barista",
-  "DIY everything, including this site",
+  "Night owl",
+  "For the vibes :)",
 ];
 
 export function AboutCard() {
@@ -24,7 +23,8 @@ export function AboutCard() {
       <div className="flex flex-col gap-1">
         <span className="about-line">Full-stack Developer</span>
         <span className="about-line">
-          currently working on <Link href="/projects/cardflow">CardFlow</Link>.
+          currently working on extending MT7902 chipset to{" "}
+          <a href="https://github.com/Astral420/AirportMtkWlan/tree/main">AirportMtkWlan</a>.
         </span>
         <span className="about-city">
           <MapPin aria-hidden="true" />

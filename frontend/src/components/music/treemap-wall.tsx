@@ -38,8 +38,8 @@ import { useDevState } from "@/lib/dev-store";
 type Mode = "artists" | "tracks" | "albums";
 
 const MODES: { key: Mode; label: string }[] = [
+  { key: "tracks", label: "Recently Played" },
   { key: "artists", label: "Artists" },
-  { key: "tracks", label: "Tracks" },
   { key: "albums", label: "Albums" },
 ];
 
@@ -72,7 +72,7 @@ function sameHole(a: HoleRect | null, b: HoleRect | null): boolean {
 }
 
 export function TreemapWall() {
-  const [mode, setMode] = useState<Mode>("artists");
+  const [mode, setMode] = useState<Mode>("tracks");
   const [selected, setSelected] = useState<WallNode | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [topHole, setTopHole] = useState<HoleRect | null>(null);

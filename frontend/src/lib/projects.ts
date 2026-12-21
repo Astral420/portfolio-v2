@@ -368,7 +368,7 @@ export const projects: Project[] = [
     role: "Project Manager and Backend Lead",
     period: "2026",
     readTime: "4 min read",
-    status: "Completed",
+    status: "Internship Project",
     image: "/projects/jobswipe.webp",
     hasDiagram: true,
     tags: ["React Native", "TypeScript", "Laravel", "PostgreSQL", "MongoDB", "Redis", "Docker"],
@@ -435,7 +435,7 @@ export const projects: Project[] = [
     description:
       "A service marketplace platform connecting clients with providers for booking, reviews, and service management.",
     role: "Backend Lead, focused in API design",
-    period: "2025",
+    period: "2026",
     readTime: "3 min read",
     status: "Completed",
     image: "/projects/servify.png",

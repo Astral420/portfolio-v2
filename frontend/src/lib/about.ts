@@ -96,9 +96,13 @@ export type TechIconKey =
   | "obsidian"
   | "raycast"
   | "vercel"
+  | "claudecode"
+  | "codex"
+  | "opencode"
   | "laptop"
   | "keyboard"
   | "desktop"
+  | "pc-case"
   | "samsung"
   | "mic";
 
@@ -106,7 +110,7 @@ export const ABOUT_PROFILE = {
   eyebrow: "Full-Stack Developer · Bulacan, PH",
   name: "Roger Dy",
   firstName: "Roger",
-  bio: "IT graduate and full-stack developer building scalable web, mobile, and hardware-connected applications. I care about clean API design, solid data modeling, and shipping practical software end to end.",
+  bio: "A backend-leaning full-stack developer focused on building scalable web, mobile, and software applications. I do believe learning new things is always a good thing, but I also make sure I find ways to enjoy the process for it to be worth it.",
   photoSrc: "/me.jpg",
   photoAlt: "Portrait photo of Roger Dy",
   copyright: "© 2026 Roger Dy",
@@ -194,7 +198,7 @@ export const HARDWARE_ITEMS: SetupItem[] = [
   { label: "Corsair K70", iconKey: "keyboard", brandColor: "#8B949E" },
   {
     label: "Gaming PC",
-    iconKey: "desktop",
+    iconKey: "pc-case",
     brandColor: "#8B949E",
     specsTitle: "Gaming PC · Dual Boot",
     specs: GAMING_PC_SPECS,
@@ -260,6 +264,9 @@ export const TECH_STACK: StackItem[] = [
   { label: "Google Cloud", category: "Infra & Tools", iconKey: "gcp", brandColor: "#4285F4" },
   { label: "Arduino", category: "Infra & Tools", iconKey: "arduino", brandColor: "#00878F" },
   { label: "Ghostty", category: "Infra & Tools", iconKey: "ghostty", brandColor: "#4F6DF5" },
+  { label: "Claude Code", category: "Infra & Tools", iconKey: "claudecode", brandColor: "#D97757" },
+  { label: "Codex", category: "Infra & Tools", iconKey: "codex", brandColor: "#8B949E" },
+  { label: "OpenCode", category: "Infra & Tools", iconKey: "opencode", brandColor: "#8B949E" },
 
 
   // Hardware

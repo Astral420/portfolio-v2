@@ -13,6 +13,16 @@ export const metadata: Metadata = {
   title: "Roger Dy - Software Dev",
   description:
     "Portfolio of Roger Dy - full-stack developer in Malolos, Bulacan. Real projects with their stack and architecture decisions.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-48.png", sizes: "48x48", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  manifest: "/site.webmanifest",
 };
 
 // Sets the theme before first paint to avoid a flash of the wrong scheme.
