@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { animate } from "framer-motion";
 import { Disc3, FolderOpen, Home, Moon, Sun, User } from "lucide-react";
+import { useNavigationMotion } from "@/components/motion-provider";
+import { NAV_BOUNCE_SPRING, NAV_SETTLED_EVENT } from "@/lib/motion";
 
 const THEME_EVENT = "theme-change";
 
@@ -29,6 +32,53 @@ export function NavPill({
 }) {
   const pathname = usePathname();
   const scheme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const navRef = useRef<HTMLElement | null>(null);
+  const { animationsEnabled, transitionKind, transitionId, consumeOriginRect } =
+    useNavigationMotion();
+
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (!el || !animationsEnabled || transitionKind === "none") return;
+
+    const targetRect = el.getBoundingClientRect();
+    // Skip hidden responsive duplicates (e.g., mobile NavPill on desktop)
+    if (targetRect.width === 0 || targetRect.height === 0) return;
+
+    const originRect = consumeOriginRect();
+    const fallbackRatio = transitionKind === "sub-to-home" ? 0.78 : 1.24;
+    const fromWidth = originRect
+      ? originRect.width
+      : Math.round(targetRect.width * fallbackRatio);
+    const dx = originRect
+      ? originRect.left +
+        originRect.width / 2 -
+        (targetRect.left + targetRect.width / 2)
+      : 0;
+
+    const controls = animate(
+      el,
+      {
+        width: [fromWidth, targetRect.width],
+        x: [dx, 0],
+      },
+      NAV_BOUNCE_SPRING
+    );
+
+    let cancelled = false;
+    controls.finished.then(() => {
+      if (cancelled) return;
+      el.style.width = "";
+      el.style.transform = "";
+      window.dispatchEvent(new Event(NAV_SETTLED_EVENT));
+    });
+
+    return () => {
+      cancelled = true;
+      controls.stop();
+      el.style.width = "";
+      el.style.transform = "";
+    };
+  }, [animationsEnabled, transitionKind, transitionId, consumeOriginRect]);
 
   const toggle = () => {
     const next = scheme === "dark" ? "light" : "dark";
@@ -58,7 +108,7 @@ export function NavPill({
 
   return (
     <div className={floating ? "nav-float sticky top-0 z-50 flex justify-center pt-[var(--home-gap)] px-[var(--home-gap)]" : wide ? "w-full" : ""}>
-      <nav className={navClass} aria-label="Main">
+      <nav ref={navRef} className={navClass} aria-label="Main">
         <div className="nav-items-group">
           {items.map((item) => {
             const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);

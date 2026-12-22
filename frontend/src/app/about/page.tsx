@@ -174,13 +174,27 @@ export default function AboutPage() {
 
         <ul className="about-list">
           {EXPERIENCE.map((item) => (
-            <li key={`${item.year}-${item.role}`} className="about-row">
-              <span className="about-row-year">{item.year}</span>
-              <div className="about-row-main">
-                <span className="about-row-title">{item.role}</span>
-                {item.note && <span className="about-row-note">{item.note}</span>}
-              </div>
-              <span className="about-row-org">{item.org}</span>
+            <li key={`${item.year}-${item.role}`}>
+              {item.description ? (
+                <details className="about-row about-row-disclosure">
+                  <summary className="about-row-summary">
+                    <span className="about-row-year">{item.year}</span>
+                    <span className="about-row-main">
+                      <span className="about-row-title">{item.role}</span>
+                    </span>
+                    <span className="about-row-org">{item.org}</span>
+                  </summary>
+                  <p className="about-row-description">{item.description}</p>
+                </details>
+              ) : (
+                <div className="about-row">
+                  <span className="about-row-year">{item.year}</span>
+                  <div className="about-row-main">
+                    <span className="about-row-title">{item.role}</span>
+                  </div>
+                  <span className="about-row-org">{item.org}</span>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -196,21 +210,44 @@ export default function AboutPage() {
 
         <ul className="about-list">
           {HACKATHONS.map((item) => (
-            <li key={`${item.year}-${item.title}`} className="about-row">
-              <span className="about-row-year">{item.year}</span>
-              <div className="about-row-main">
-                <div className="about-row-title-line">
-                  {item.href ? (
-                    <Link href={item.href} className="about-row-link">
-                      {item.title}
+            <li key={`${item.year}-${item.title}`}>
+              {item.description ? (
+                <details className="about-row about-row-disclosure">
+                  <summary className="about-row-summary">
+                    <span className="about-row-year">{item.year}</span>
+                    <span className="about-row-main">
+                      <span className="about-row-title-line">
+                        <span className="about-row-title">{item.title}</span>
+                        {item.award && <span className="about-award-pill">{item.award}</span>}
+                      </span>
+                    </span>
+                    <span className="about-row-org">{item.org}</span>
+                  </summary>
+                  <p className="about-row-description">{item.description}</p>
+                  {item.href && (
+                    <Link href={item.href} className="about-row-disclosure-link">
+                      View hackathon
                     </Link>
-                  ) : (
-                    <span className="about-row-title">{item.title}</span>
                   )}
-                  {item.award && <span className="about-award-pill">{item.award}</span>}
+                </details>
+              ) : (
+                <div className="about-row">
+                  <span className="about-row-year">{item.year}</span>
+                  <div className="about-row-main">
+                    <div className="about-row-title-line">
+                      {item.href ? (
+                        <Link href={item.href} className="about-row-link">
+                          {item.title}
+                        </Link>
+                      ) : (
+                        <span className="about-row-title">{item.title}</span>
+                      )}
+                      {item.award && <span className="about-award-pill">{item.award}</span>}
+                    </div>
+                  </div>
+                  <span className="about-row-org">{item.org}</span>
                 </div>
-              </div>
-              <span className="about-row-org">{item.org}</span>
+              )}
             </li>
           ))}
         </ul>

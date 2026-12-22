@@ -572,10 +572,12 @@ a.bento-link:hover,
   opacity: 0.8;
   white-space: pre;
   user-select: none;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-end;
   min-height: 0;
   overflow: hidden;
-  text-align: right;
+  text-align: left;
 }
 
 @media (min-width: 640px) and (max-width: 1023px) {
@@ -597,7 +599,7 @@ a.bento-link:hover,
 
 .stuff-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px 10px;
 }
 
@@ -605,6 +607,7 @@ a.bento-link:hover,
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   font-size: clamp(11.5px, 0.67rem + 0.12vw, 13px);
   line-height: 1.28;
   color: var(--text-body);
@@ -1116,10 +1119,12 @@ a.bento-link:hover,
   z-index: 2;
   flex: 1 1 0%;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 6px;
+  padding: 2px 4px;
 }
 
 .project-tile-art>svg {
@@ -2062,6 +2067,11 @@ a.bento-link:hover,
 /* fade-in for dashboard on load */
 .rise-in {
   animation: rise-in 0.5s var(--ease-out) both;
+}
+
+/* Suppress CSS rise-in when Framer Motion owns the Home collage entrance */
+[data-home-motion="active"] .rise-in {
+  animation: none;
 }
 
 @keyframes rise-in {
@@ -3130,7 +3140,54 @@ a.bento-link:hover,
   line-height: 1.45;
 }
 
-.about-row:last-child {
+.about-row-disclosure {
+  display: block;
+  cursor: pointer;
+}
+
+.about-row-summary {
+  display: grid;
+  grid-template-columns: 3.1rem minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: baseline;
+  list-style: none;
+}
+
+.about-row-summary::-webkit-details-marker {
+  display: none;
+}
+
+.about-row-summary:hover .about-row-title,
+.about-row-summary:focus-visible .about-row-title {
+  color: var(--accent);
+}
+
+.about-row-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.about-row-description {
+  margin: 7px 0 0 calc(3.1rem + 12px);
+  font-size: clamp(12.5px, 0.73rem + 0.08vw, 13.5px);
+  color: var(--text-muted);
+}
+
+.about-row-disclosure-link {
+  display: inline-block;
+  margin: 7px 0 0 calc(3.1rem + 12px);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+
+.about-row-disclosure-link:hover {
+  color: var(--accent);
+}
+
+.about-list > li:last-child .about-row {
   border-bottom: 1px solid var(--stroke-edge);
 }
 
@@ -3138,6 +3195,15 @@ a.bento-link:hover,
   .about-row {
     grid-template-columns: 3.5rem minmax(0, 1fr) auto;
     align-items: baseline;
+  }
+
+  .about-row-summary {
+    grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  }
+
+  .about-row-description,
+  .about-row-disclosure-link {
+    margin-left: calc(3.5rem + 12px);
   }
 }
 
@@ -3375,8 +3441,40 @@ a.bento-link:hover,
   padding: 8px;
 }
 
+.project-tile-art .project-shot-frame {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+}
+
+.project-tile-art .project-shot-img {
+  object-fit: cover;
+  object-position: center;
+}
+
 .project-tile-art .project-shot-diagram-compact {
-  aspect-ratio: auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 320 / 264;
+}
+
+@media (min-width: 1024px) {
+  .project-tile-art {
+    container-type: size;
+  }
+
+  .project-tile-art .project-shot-frame {
+    width: min(100cqi, calc(100cqb * 1.6));
+    height: auto;
+    aspect-ratio: 16 / 10;
+    flex-shrink: 0;
+  }
+
+  .project-tile-art .project-shot-diagram-compact {
+    width: min(100cqi, calc(100cqb * 1.212));
+    height: auto;
+    aspect-ratio: 320 / 264;
+  }
 }
 
 .project-shot-diagram .project-svg-diagram {

@@ -17,7 +17,7 @@ export type ExperienceItem = {
   year: string;
   role: string;
   org: string;
-  note?: string;
+  description?: string;
 };
 
 export type HackathonItem = {
@@ -26,6 +26,7 @@ export type HackathonItem = {
   org: string;
   award?: string;
   href?: string;
+  description?: string;
 };
 
 export type HardwareSpec = {
@@ -157,7 +158,7 @@ export const EXPERIENCE: ExperienceItem[] = [
     year: "2026",
     role: "Full Stack Developer Intern",
     org: "SOCIA",
-    note: "Worked with internship training projects focusing on backend development.",
+    description: "Worked with internship training projects focusing on backend development.",
   },
   {
     year: "2026",

@@ -2,16 +2,25 @@
 
 import Link from "next/link";
 import {
+  useLayoutEffect,
   useMemo,
+  useRef,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { animate } from "framer-motion";
 import { ArrowUpRight, FolderOpen } from "lucide-react";
 import { SectionLabel } from "@/components/section-label";
 import { ProjectMock } from "@/components/mocks";
 import { MAX_FEATURED_PROJECTS, getFeaturedProjects } from "@/lib/projects";
 import { useDevState } from "@/lib/dev-store";
+import { useNavigationMotion } from "@/components/motion-provider";
+import {
+  HOME_COLLAGE_DURATION,
+  HOME_COLLAGE_EASE,
+  HOME_COLLAGE_STEP,
+} from "@/lib/motion";
 
 const MAX_TILT = 6;
 
@@ -120,6 +129,36 @@ export function ProjectsCard({
   nowPlaying: ReactNode;
 }) {
   const dev = useDevState();
+  const gridRef = useRef<HTMLElement | null>(null);
+  const { animationsEnabled, transitionKind, transitionId } =
+    useNavigationMotion();
+
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || !animationsEnabled || transitionKind !== "sub-to-home") return;
+
+    const tiles = Array.from(grid.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement
+    );
+    const controls = tiles.map((tile, idx) =>
+      animate(
+        tile,
+        { opacity: [0, 1] },
+        {
+          duration: HOME_COLLAGE_DURATION,
+          delay: (idx + 1) * HOME_COLLAGE_STEP,
+          ease: HOME_COLLAGE_EASE,
+        }
+      )
+    );
+
+    return () => {
+      controls.forEach((c) => c.stop());
+      tiles.forEach((tile) => {
+        tile.style.opacity = "";
+      });
+    };
+  }, [animationsEnabled, transitionKind, transitionId]);
 
   const featured = useMemo<CollageItem[]>(() => {
     const builtIn = getFeaturedProjects()
@@ -149,6 +188,7 @@ export function ProjectsCard({
 
   return (
     <section
+      ref={gridRef}
       className="center-bento rise-in"
       data-count={count}
       aria-label="Photo, featured projects, and now playing"

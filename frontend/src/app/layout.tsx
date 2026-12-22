@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Figtree } from "next/font/google";
 import { DevDebugTool } from "@/components/dev-debug-tool";
+import { MotionProvider } from "@/components/motion-provider";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -37,7 +38,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body className={`${figtree.variable} antialiased`}>
-        {children}
+        <MotionProvider>{children}</MotionProvider>
         <DevDebugTool />
       </body>
     </html>

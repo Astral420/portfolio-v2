@@ -1,4 +1,5 @@
 import { NavPill } from "@/components/nav-pill";
+import { HomeCollageItem, HomeShell } from "@/components/home-collage-item";
 import { AboutCard } from "@/components/cards/about-card";
 import { StuffCard } from "@/components/cards/stuff-card";
 import { PhotoCard } from "@/components/cards/photo-card";
@@ -9,7 +10,7 @@ import { ChartCard } from "@/components/cards/chart-card";
 
 export default function Home() {
   return (
-    <main className="home-shell">
+    <HomeShell>
       {/* nav lives above the grid on small screens, spans full center column on desktop */}
       <div className="mb-2.5 flex lg:hidden">
         <NavPill wide />
@@ -18,8 +19,12 @@ export default function Home() {
       <div className="home-grid">
         {/* left column */}
         <div className="home-col">
-          <AboutCard />
-          <StuffCard />
+          <HomeCollageItem order={0} className="flex flex-1 min-h-0 flex-col">
+            <AboutCard />
+          </HomeCollageItem>
+          <HomeCollageItem order={4} className="shrink-0">
+            <StuffCard />
+          </HomeCollageItem>
         </div>
 
         {/* center column */}
@@ -32,10 +37,14 @@ export default function Home() {
 
         {/* right column */}
         <div className="home-col">
-          <MessageBoardCard />
-          <ChartCard />
+          <HomeCollageItem order={1} className="flex flex-1 min-h-0 flex-col">
+            <MessageBoardCard />
+          </HomeCollageItem>
+          <HomeCollageItem order={5} className="shrink-0">
+            <ChartCard />
+          </HomeCollageItem>
         </div>
       </div>
-    </main>
+    </HomeShell>
   );
 }
