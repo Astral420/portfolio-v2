@@ -372,7 +372,14 @@ export const projects: Project[] = [
     image: "/projects/jobswipe.webp",
     hasDiagram: true,
     tags: ["React Native", "TypeScript", "Laravel", "PostgreSQL", "MongoDB", "Redis", "Docker"],
-    repos: [],
+    repos: [
+      {
+        name: "mamasalanang-gerald/JobSwipe",
+        lang: "TypeScript / PHP",
+        color: "#3178C6",
+        href: "https://github.com/mamasalanang-gerald/JobSwipe",
+      },
+    ],
     callout:
       "As Project Manager and Backend Lead, I led the Laravel API, hybrid database design, queue/broadcasting infrastructure, and team delivery.",
     sections: [
@@ -437,7 +444,7 @@ export const projects: Project[] = [
     role: "Backend Lead, focused in API design",
     period: "2026",
     readTime: "3 min read",
-    status: "Completed",
+    status: "7-day internship MVP",
     image: "/projects/servify.png",
     hasDiagram: false,
     tags: ["React", "Express.js", "JavaScript", "PostgreSQL", "Docker", "TailwindCSS"],

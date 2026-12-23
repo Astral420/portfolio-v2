@@ -57,17 +57,6 @@ export const NAV_BOUNCE_SPRING = {
 };
 
 /**
- * Upward bounce for the bottom Music control dock (.fm-dock) when arriving from Home.
- */
-export const MUSIC_DOCK_Y_KEYFRAMES = [36, -10, 2, 0];
-
-export const MUSIC_DOCK_Y_TRANSITION = {
-  duration: 0.52,
-  times: [0, 0.48, 0.78, 1],
-  ease: [0.22, 1, 0.36, 1] as const,
-};
-
-/**
  * Home collage appearing animation modeled after ana.sh:
  * crisp, staggered top-to-bottom opacity fade-in with no layout shift.
  */

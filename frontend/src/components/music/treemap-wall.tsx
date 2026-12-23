@@ -13,7 +13,6 @@
  */
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,7 +20,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { animate } from "framer-motion";
 import { ArrowUpRight, Disc3, X } from "lucide-react";
 import { squarify, type TileRect } from "@/components/music/treemap";
 import { ArtistArt, CoverArt } from "@/components/music/covers";
@@ -36,12 +34,7 @@ import {
   type Artist,
 } from "@/lib/music";
 import { useDevState } from "@/lib/dev-store";
-import { useNavigationMotion } from "@/components/motion-provider";
-import {
-  MUSIC_DOCK_Y_KEYFRAMES,
-  MUSIC_DOCK_Y_TRANSITION,
-  NAV_SETTLED_EVENT,
-} from "@/lib/motion";
+import { NAV_SETTLED_EVENT } from "@/lib/motion";
 
 type Mode = "artists" | "tracks" | "albums";
 
@@ -86,39 +79,7 @@ export function TreemapWall() {
   const [topHole, setTopHole] = useState<HoleRect | null>(null);
   const [bottomHole, setBottomHole] = useState<HoleRect | null>(null);
   const wallRef = useRef<HTMLDivElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
   const dev = useDevState();
-  const { animationsEnabled, transitionKind, transitionId } =
-    useNavigationMotion();
-
-  // Upward bounce on the bottom control dock when transitioning from Home -> Music
-  useLayoutEffect(() => {
-    const dock = dockRef.current;
-    if (!dock || !animationsEnabled || transitionKind !== "home-to-music") return;
-
-    const controls = animate(
-      dock,
-      {
-        x: "-50%",
-        y: MUSIC_DOCK_Y_KEYFRAMES,
-      },
-      MUSIC_DOCK_Y_TRANSITION
-    );
-
-    let cancelled = false;
-    controls.finished.then(() => {
-      if (cancelled) return;
-      dock.style.transform = "";
-      window.dispatchEvent(new Event(NAV_SETTLED_EVENT));
-    });
-
-    return () => {
-      cancelled = true;
-      controls.stop();
-      dock.style.transform = "";
-    };
-  }, [animationsEnabled, transitionKind, transitionId]);
-
   // Measure the wall, the floating top nav bar, and the floating bottom dock.
   // Both bars punch clean holes so the collage wraps around them edge-to-edge.
   useEffect(() => {
@@ -510,7 +471,7 @@ export function TreemapWall() {
         )}
       </div>
 
-      <div ref={dockRef} className="fm-dock">
+      <div className="fm-dock">
         <div className="fm-bar" role="group" aria-label="Library views">
           {MODES.map((m) => (
             <button
