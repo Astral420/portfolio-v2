@@ -2,13 +2,13 @@ CREATE TABLE IF NOT EXISTS artists (
     artist_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     image_url TEXT,
-    spotify_url TEXT NOT NULL,
+    spotify_url TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS albums (
     album_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    arist_name TEXT NOT NULL,
+    artist_name TEXT NOT NULL,
     image_url TEXT,
     spotify_url TEXT
 );
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS tracks (
 
 CREATE TABLE IF NOT EXISTS plays (
     played_at INTEGER PRIMARY KEY,
-    track_id  TEXT NOT NULL REFERENCES tracks(id)
+    track_id  TEXT NOT NULL REFERENCES tracks(track_id)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
