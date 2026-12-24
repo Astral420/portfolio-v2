@@ -2,24 +2,32 @@ CREATE TABLE IF NOT EXISTS artists (
     artist_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     image_url TEXT,
-    spotify_url TEXT,
-
+    spotify_url TEXT NOT NULL,
 );
 
 CREATE TABLE IF NOT EXISTS albums (
     album_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    arist_name TEXT NOT NULL,
     image_url TEXT,
     spotify_url TEXT
 );
 
 CREATE TABLE IF NOT EXISTS tracks (
     track_id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
     album_id TEXT REFERENCES albums(album_id),
     artist_id TEXT REFERENCES artists(artist_id),
+    artist_name TEXT NOT NULL,
+    name TEXT NOT NULL,
+    spotify_url TEXT NOT NULL,
     isrc TEXT,
-    spotify_url TEXT
+    preview_url TEXT,
+    expires_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS plays (
+    played_at INTEGER PRIMARY KEY,
+    track_id  TEXT NOT NULL REFERENCES tracks(id)
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -27,4 +35,10 @@ CREATE TABLE IF NOT EXISTS messages (
     name TEXT NOT NULL CHECK (length(name) <= 30),
     message_body TEXT NOT NULL CHECK (length(message_body) <= 255),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS spotify_auth (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    refresh_token TEXT NOT NULL,
+    authorized_at INTEGER NOT NULL          -- seconds
 );
