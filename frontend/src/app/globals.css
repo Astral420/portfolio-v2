@@ -566,11 +566,13 @@ a.bento-link:hover,
 .ascii-art {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: clamp(6px, 0.48vw, 7.2px);
+  font-size: clamp(6px, 2.5cqi, 7.2px);
   line-height: 1;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
   opacity: 0.8;
   white-space: pre;
+  writing-mode: horizontal-tb;
   user-select: none;
   width: fit-content;
   max-width: 100%;
@@ -580,11 +582,8 @@ a.bento-link:hover,
   text-align: left;
 }
 
-@media (min-width: 640px) and (max-width: 1023px) {
-  .ascii-art {
-    font-size: clamp(5.8px, 0.85vw, 6.4px);
-    line-height: 1;
-  }
+#about {
+  container-type: inline-size;
 }
 
 @media (max-width: 639px) {
