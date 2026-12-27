@@ -1474,7 +1474,7 @@ a.bento-link:hover,
 .np-stage {
   position: relative;
   flex-shrink: 0;
-  width: min(264px, 24dvh, 90cqi);
+  width: min(220px, 20dvh, 76cqi);
   aspect-ratio: 1 / 1;
   margin-inline: auto;
 }
@@ -1564,7 +1564,7 @@ a.bento-link:hover,
 
 .np-track {
   max-width: 100%;
-  font-size: clamp(14px, 10.5cqi, 28px);
+  font-size: clamp(13px, 8.8cqi, 23px);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.015em;
@@ -1579,7 +1579,7 @@ a.bento-link:hover,
 
 .np-artist {
   max-width: 100%;
-  font-size: clamp(11.5px, 6.8cqi, 20px);
+  font-size: clamp(11px, 5.8cqi, 16.5px);
   line-height: 1.22;
   color: var(--text-secondary);
   text-wrap: balance;
@@ -1602,11 +1602,11 @@ a.bento-link:hover,
   }
 
   .np-stage {
-    width: min(264px, 20.5dvh, 84cqi);
+    width: min(220px, 17.5dvh, 72cqi);
   }
 
   .np-track {
-    font-size: clamp(13.5px, 9.2cqi, 24px);
+    font-size: clamp(12.5px, 8cqi, 20px);
   }
 }
 
