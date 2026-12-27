@@ -16,7 +16,7 @@ func NewHandler(db *sql.DB) *Handler {
 	return &Handler{db: db}
 }
 
-func (h *Handler) RegisterRoutes(r chi.Router) {
+func (h *Handler) MessageRouter(r chi.Router) {
 	r.Get("/", h.listMessages)
 	r.Post("/", h.postMessage)
 }
