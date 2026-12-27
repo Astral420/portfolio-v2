@@ -23,3 +23,10 @@ Thumbs.db
 # General build output
 /build/
 /dist/
+
+#SQLite 
+
+*.db
+*.sqlite
+*.db-shm
+*.db-wal
