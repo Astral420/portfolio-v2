@@ -9,6 +9,7 @@ const FACTS = [
   "Coffee Addict",
   "Night owl",
   "For the vibes :)",
+  "Open for commissions and projects!"
 ];
 
 export function AboutCard() {
