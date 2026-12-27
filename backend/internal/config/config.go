@@ -1,21 +1,54 @@
 package config
 
 import (
+	"os"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	Addr         string
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
-	IdleTimeout  time.Duration
+	Addr                string
+	ReadTimeout         time.Duration
+	WriteTimeout        time.Duration
+	IdleTimeout         time.Duration
+	DBPath              string
+	SpotifyClientID     string
+	SpotifyClientSecret string
+	SpotifyRedirectURI  string
+	SpotifyScopes       []string
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Addr:         ":8080",
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:               ":8080",
+		ReadTimeout:        5 * time.Second,
+		WriteTimeout:       10 * time.Second,
+		IdleTimeout:        60 * time.Second,
+		DBPath:             "data/portfolio.db",
+		SpotifyRedirectURI: "http://127.0.0.1:8080/music/callback",
+		SpotifyScopes:      []string{"user-read-recently-played"},
 	}
+}
+
+func Load() Config {
+	cfg := DefaultConfig()
+
+	cfg.Addr = envOr("ADDR", cfg.Addr)
+	cfg.DBPath = envOr("DATABASE_PATH", cfg.DBPath)
+	cfg.SpotifyClientID = os.Getenv("SPOTIFY_CLIENT_ID")
+	cfg.SpotifyClientSecret = os.Getenv("SPOTIFY_CLIENT_SECRET")
+	cfg.SpotifyRedirectURI = envOr("SPOTIFY_REDIRECT_URI", cfg.SpotifyRedirectURI)
+
+	if raw := strings.TrimSpace(os.Getenv("SPOTIFY_SCOPES")); raw != "" {
+		cfg.SpotifyScopes = strings.Fields(raw)
+	}
+
+	return cfg
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
 }
