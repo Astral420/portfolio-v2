@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/Astral420/portfolio-v2/internal/config"
 	"github.com/Astral420/portfolio-v2/internal/database"
 	"github.com/Astral420/portfolio-v2/internal/messageboard"
+	"github.com/Astral420/portfolio-v2/internal/music/deezer"
 	"github.com/Astral420/portfolio-v2/internal/music/spotify"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -27,8 +30,11 @@ func main() {
 
 	cfg := config.Load()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	db, err := database.Open(ctx, cfg.DBPath)
+	appCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	initCtx, cancel := context.WithTimeout(appCtx, 10*time.Second)
+	db, err := database.Open(initCtx, cfg.DBPath)
 	cancel()
 	if err != nil {
 		logger.Error("database initialization failed", "err", err)
@@ -57,17 +63,28 @@ func main() {
 		},
 	)
 
+	if cfg.MusicLoginSecret == "" {
+		logger.Warn("MUSIC_LOGIN_SECRET not set; /music/login will return 403")
+	}
 	if !spotifyAuth.Configured() {
 		logger.Warn("spotify oauth credentials not set; /music/login will return 503")
 	} else if !spotifyAuth.HasRefreshToken() {
-		logger.Info("spotify not yet authorized; visit /music/login to connect")
+		logger.Info("spotify not yet authorized; call /music/login with X-Admin-Secret to connect")
 	}
 
+	spotifyClient := spotify.NewClient(spotifyAuth, nil)
+	deezerClient := deezer.NewClient(nil)
+
+	spotify.StartSync(appCtx, db, queries, spotifyClient, deezerClient, logger)
+
 	srv := &Server{
-		cfg:         cfg,
-		db:          db,
-		spotifyAuth: spotifyAuth,
-		logger:      logger,
+		cfg:           cfg,
+		db:            db,
+		queries:       queries,
+		spotifyAuth:   spotifyAuth,
+		spotifyClient: spotifyClient,
+		deezerClient:  deezerClient,
+		logger:        logger,
 	}
 
 	httpServer := &http.Server{
@@ -77,6 +94,13 @@ func main() {
 		WriteTimeout: cfg.WriteTimeout,
 		IdleTimeout:  cfg.IdleTimeout,
 	}
+
+	go func() {
+		<-appCtx.Done()
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
 
 	logger.Info("HTTP Server Started on port", "addr", cfg.Addr)
 
@@ -103,7 +127,7 @@ func loadRefreshToken(queries *database.Queries, logger *slog.Logger) string {
 
 func (s *Server) routes() http.Handler {
 	messageHandler := messageboard.NewHandler(s.db)
-	musicHandler := spotify.NewHandler(s.db, s.spotifyAuth)
+	musicHandler := spotify.NewHandler(s.queries, s.spotifyAuth, s.spotifyClient, s.deezerClient, s.cfg.MusicLoginSecret)
 
 	r := chi.NewRouter()
 
@@ -112,12 +136,16 @@ func (s *Server) routes() http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	r.Use(middleware.Timeout(60 * time.Second))
+	// Long-lived SSE stream mounted outside middleware.Timeout.
+	r.Get("/music/now-playing", musicHandler.NowPlayingSSE)
 
-	r.Get("/health", s.healthCheck)
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(60 * time.Second))
 
-	r.Route("/messages", messageHandler.MessageRouter)
-	r.Route("/music", musicHandler.MusicRouter)
+		r.Get("/health", s.healthCheck)
+		r.Route("/messages", messageHandler.MessageRouter)
+		r.Route("/music", musicHandler.MusicRouter)
+	})
 
 	return r
 }
@@ -128,8 +156,11 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 type Server struct {
-	cfg         config.Config
-	db          *sql.DB
-	spotifyAuth *spotify.Auth
-	logger      *slog.Logger
+	cfg           config.Config
+	db            *sql.DB
+	queries       *database.Queries
+	spotifyAuth   *spotify.Auth
+	spotifyClient *spotify.Client
+	deezerClient  *deezer.Client
+	logger        *slog.Logger
 }

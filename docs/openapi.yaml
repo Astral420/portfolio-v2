@@ -1,0 +1,331 @@
+openapi: 3.1.0
+info:
+  title: Portfolio v2 Backend API
+  version: 0.1.0
+  description: >
+    HTTP and SSE API for the portfolio backend (health, message board stubs,
+    Spotify OAuth + library endpoints, and Deezer preview caching).
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development server
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      responses:
+        "200":
+          description: Server is healthy
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+
+  /messages:
+    get:
+      tags: [Messages]
+      summary: List messages (stub)
+      responses:
+        "200":
+          description: JSON array of messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+    post:
+      tags: [Messages]
+      summary: Create message (stub)
+      responses:
+        "201":
+          description: Message created
+
+  /music/login:
+    get:
+      tags: [Music Auth]
+      summary: Start Spotify OAuth authorization flow
+      description: >
+        Protected by X-Admin-Secret. Sets the single-use HttpOnly state cookie
+        (spotify_oauth_state) and redirects to Spotify.
+      security:
+        - AdminSecret: []
+      responses:
+        "302":
+          description: Redirect to Spotify authorization page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+            Set-Cookie:
+              schema:
+                type: string
+                example: spotify_oauth_state=...; Path=/music; Max-Age=600; HttpOnly; SameSite=Lax
+        "403":
+          description: Missing/invalid X-Admin-Secret or MUSIC_LOGIN_SECRET unset
+        "503":
+          description: Spotify OAuth credentials not configured
+
+  /music/callback:
+    get:
+      tags: [Music Auth]
+      summary: Spotify OAuth callback
+      description: >
+        Validates the single-use state cookie, clears it, exchanges the code for
+        tokens, and stores the refresh token server-side in SQLite.
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Spotify authorized and refresh token stored
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: spotify authorized
+        "400":
+          description: Invalid OAuth state, authorization denied, or missing code
+        "502":
+          description: Failed to exchange authorization code with Spotify
+
+  /music/now-playing:
+    get:
+      tags: [Music]
+      summary: Stream currently playing track via SSE
+      description: >
+        Server-Sent Events stream emitting `event: now-playing` with a JSON
+        NowPlaying payload whenever playback changes, plus `: keepalive`
+        comments every 25 seconds. Backed by a single shared poller active only
+        while clients are connected.
+      responses:
+        "200":
+          description: SSE stream opened
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event: now-playing
+                data: {"is_playing":true,"track_id":"t1","name":"Slow Coast","artist_name":"Marina Motel","album_name":"Harbor Tapes","image_url":"https://i.scdn.co/image/...","spotify_url":"https://open.spotify.com/track/t1","preview_url":"https://cdns-preview.dzcdn.net/...","progress_ms":12000,"duration_ms":200000}
+
+  /music/recent:
+    get:
+      tags: [Music]
+      summary: List recently played tracks
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Recently played tracks ordered newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecentTrack"
+        "500":
+          description: Database query error
+
+  /music/albums:
+    get:
+      tags: [Music]
+      summary: List recently played albums
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Recent albums ordered by last play time
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecentAlbum"
+        "500":
+          description: Database query error
+
+  /music/artists:
+    get:
+      tags: [Music]
+      summary: List recently played artists
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Recent artists ordered by last play time
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecentArtist"
+        "500":
+          description: Database query error
+
+  /music/tracks/{trackID}/preview:
+    get:
+      tags: [Music]
+      summary: Get cached or freshly fetched Deezer preview URL for a track
+      parameters:
+        - name: trackID
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Preview URL metadata (preview_url may be null if unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackPreview"
+        "404":
+          description: Track not found in SQLite
+        "502":
+          description: Deezer lookup failed
+        "503":
+          description: Preview provider not configured
+
+components:
+  securitySchemes:
+    AdminSecret:
+      type: apiKey
+      in: header
+      name: X-Admin-Secret
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Number of items to return (clamped to 1..100). Defaults to 24 for /recent and 20 for /albums and /artists.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+
+  schemas:
+    NowPlaying:
+      type: object
+      required: [is_playing]
+      properties:
+        is_playing:
+          type: boolean
+        track_id:
+          type: string
+        name:
+          type: string
+        artist_name:
+          type: string
+        album_name:
+          type: string
+        image_url:
+          type: string
+          format: uri
+        spotify_url:
+          type: string
+          format: uri
+        preview_url:
+          type: string
+          format: uri
+          description: Included when cached in SQLite or once resolved asynchronously from Deezer
+        progress_ms:
+          type: integer
+        duration_ms:
+          type: integer
+
+    RecentTrack:
+      type: object
+      required: [played_at, track_id, name, artist_name, spotify_url, image_url]
+      properties:
+        played_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in seconds
+        track_id:
+          type: string
+        name:
+          type: string
+        artist_name:
+          type: string
+        spotify_url:
+          type: string
+          format: uri
+        image_url:
+          type: [string, "null"]
+          format: uri
+
+    RecentAlbum:
+      type: object
+      required: [album_id, name, artist_name, spotify_url, image_url, preview_track_id, last_played_at]
+      properties:
+        album_id:
+          type: string
+        name:
+          type: string
+        artist_name:
+          type: string
+        spotify_url:
+          type: [string, "null"]
+          format: uri
+        image_url:
+          type: [string, "null"]
+          format: uri
+        preview_track_id:
+          type: string
+        last_played_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in seconds
+
+    RecentArtist:
+      type: object
+      required: [artist_id, name, spotify_url, image_url, preview_track_id, last_played_at]
+      properties:
+        artist_id:
+          type: string
+        name:
+          type: string
+        spotify_url:
+          type: string
+          format: uri
+        image_url:
+          type: [string, "null"]
+          format: uri
+        preview_track_id:
+          type: string
+        last_played_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in seconds
+
+    TrackPreview:
+      type: object
+      required: [track_id, preview_url, expires_at]
+      properties:
+        track_id:
+          type: string
+        preview_url:
+          type: [string, "null"]
+          format: uri
+        expires_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in seconds

@@ -36,6 +36,7 @@ export function ProjectMock({
   alt,
   sizes = "(max-width: 1023px) 100vw, 420px",
   priority = false,
+  loading,
   compact = false,
 }: {
   slug: string;
@@ -43,6 +44,7 @@ export function ProjectMock({
   alt?: string;
   sizes?: string;
   priority?: boolean;
+  loading?: "eager" | "lazy";
   compact?: boolean;
 }) {
   if (hasHeroDiagram(slug)) {
@@ -72,6 +74,7 @@ export function ProjectMock({
         alt={resolvedAlt}
         fill
         priority={priority}
+        loading={priority ? undefined : loading}
         quality={90}
         sizes={sizes}
         className={`project-shot-img${src.endsWith(".svg") ? " project-shot-img-contain" : ""}`}

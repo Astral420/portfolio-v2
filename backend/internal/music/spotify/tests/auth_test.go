@@ -17,6 +17,7 @@ import (
 const (
 	stateCookieName = "spotify_oauth_state"
 	spotifyTokenURL = "https://accounts.spotify.com/api/token"
+	testLoginSecret = "top-secret"
 )
 
 type mockTokenResponse struct {
@@ -27,20 +28,40 @@ type mockTokenResponse struct {
 
 func newRouter(h *spotify.Handler) http.Handler {
 	r := chi.NewRouter()
+	r.Get("/music/now-playing", h.NowPlayingSSE)
 	r.Route("/music", h.MusicRouter)
 	return r
 }
 
-func TestLoginSetsHttpOnlyStateCookie(t *testing.T) {
+func TestLoginRequiresSecretAndSetsHttpOnlyStateCookie(t *testing.T) {
 	auth := spotify.NewAuth(spotify.AuthConfig{
 		ClientID:     "cid",
 		ClientSecret: "csec",
 		RedirectURI:  "https://example.com/music/callback",
 		Scopes:       []string{"user-read-recently-played"},
 	}, "", nil)
-	router := newRouter(spotify.NewHandler(nil, auth))
+	router := newRouter(spotify.NewHandler(nil, auth, nil, nil, testLoginSecret))
 
+	// Missing secret must be rejected.
+	unauthReq := httptest.NewRequest(http.MethodGet, "/music/login", nil)
+	unauthRec := httptest.NewRecorder()
+	router.ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusForbidden {
+		t.Fatalf("missing secret status = %d, want 403", unauthRec.Code)
+	}
+
+	// Wrong secret must be rejected.
+	wrongReq := httptest.NewRequest(http.MethodGet, "/music/login", nil)
+	wrongReq.Header.Set("X-Admin-Secret", "wrong")
+	wrongRec := httptest.NewRecorder()
+	router.ServeHTTP(wrongRec, wrongReq)
+	if wrongRec.Code != http.StatusForbidden {
+		t.Fatalf("wrong secret status = %d, want 403", wrongRec.Code)
+	}
+
+	// Valid secret redirects and sets HttpOnly state cookie.
 	req := httptest.NewRequest(http.MethodGet, "/music/login", nil)
+	req.Header.Set("X-Admin-Secret", testLoginSecret)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -119,7 +140,7 @@ func TestCallbackAndTokenRefresh(t *testing.T) {
 		saved = append(saved, rt)
 		return nil
 	})
-	router := newRouter(spotify.NewHandler(nil, auth))
+	router := newRouter(spotify.NewHandler(nil, auth, nil, nil, testLoginSecret))
 
 	// Invalid state must be rejected.
 	badReq := httptest.NewRequest(http.MethodGet, "/music/callback?code=abc&state=wrong", nil)

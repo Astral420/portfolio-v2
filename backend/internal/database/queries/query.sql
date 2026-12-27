@@ -33,11 +33,12 @@ INSERT INTO plays (played_at, track_id) VALUES (?, ?)
 ON CONFLICT (played_at) DO NOTHING;
 
 -- name: ListRecentlyPlayed :many
-SELECT p.played_at, t.track_id, t.name, t.artist_name, t.spotify_url, a.image_url
+SELECT CAST(MAX(p.played_at) AS INTEGER) AS played_at, t.track_id, t.name, t.artist_name, t.spotify_url, a.image_url
 FROM plays p
 JOIN tracks t ON t.track_id = p.track_id
 JOIN albums a ON a.album_id = t.album_id
-ORDER BY p.played_at DESC
+GROUP BY t.track_id
+ORDER BY played_at DESC
 LIMIT ?;
 
 -- name: ListRecentAlbums :many

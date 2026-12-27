@@ -98,6 +98,7 @@ function ProjectTile({
           slug={project.mockSlug}
           sizes={isHero ? "(max-width: 1023px) 100vw, 32vw" : "(max-width: 1023px) 100vw, 22vw"}
           priority={isHero}
+          loading="eager"
           compact
         />
       </div>

@@ -16,6 +16,7 @@ type Config struct {
 	SpotifyClientSecret string
 	SpotifyRedirectURI  string
 	SpotifyScopes       []string
+	MusicLoginSecret    string
 }
 
 func DefaultConfig() Config {
@@ -26,7 +27,7 @@ func DefaultConfig() Config {
 		IdleTimeout:        60 * time.Second,
 		DBPath:             "data/portfolio.db",
 		SpotifyRedirectURI: "http://127.0.0.1:8080/music/callback",
-		SpotifyScopes:      []string{"user-read-recently-played"},
+		SpotifyScopes:      []string{"user-read-recently-played", "user-read-currently-playing"},
 	}
 }
 
@@ -38,6 +39,7 @@ func Load() Config {
 	cfg.SpotifyClientID = os.Getenv("SPOTIFY_CLIENT_ID")
 	cfg.SpotifyClientSecret = os.Getenv("SPOTIFY_CLIENT_SECRET")
 	cfg.SpotifyRedirectURI = envOr("SPOTIFY_REDIRECT_URI", cfg.SpotifyRedirectURI)
+	cfg.MusicLoginSecret = strings.TrimSpace(os.Getenv("MUSIC_LOGIN_SECRET"))
 
 	if raw := strings.TrimSpace(os.Getenv("SPOTIFY_SCOPES")); raw != "" {
 		cfg.SpotifyScopes = strings.Fields(raw)

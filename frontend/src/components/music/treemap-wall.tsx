@@ -1,38 +1,58 @@
 "use client";
 
 /**
- * The /music listening wall - a 1:1 recreation of ruu.by's Last.fm tab:
- * a full-viewport squarified treemap of cover art that wraps around BOTH
- * the floating top nav bar and the floating bottom dock (Artists, Tracks,
- * Albums — no date options).
+ * The /music listening wall populated with live data from the Go backend:
+ *   - GET /api/music/recent?limit=24
+ *   - GET /api/music/artists?limit=20
+ *   - GET /api/music/albums?limit=20
+ *   - GET /api/music/tracks/{trackID}/preview (lazy, cached, hover-intent debounced)
  *
- * Connected to the dev debug store so placeholder music can be removed/restored
- * and custom artists/tracks/albums can be added live. When fewer than
- * MIN_COLLAGE_ITEMS (10) items exist for the active view, a centered waiting
- * status card is shown instead of the collage.
+ * Desktop Recently Played behavior:
+ *   - Immediate 60fps Framer Motion hover highlight / pop-in (reduced-motion safe).
+ *   - 450ms hover-intent dwell before blurring the whole page, revealing the
+ *     centered 1:1 square spotlight card, fetching the preview, and playing it.
+ *   - Sweeping rapidly across songs cancels timers so the backend is not hit
+ *     and audio does not flicker or overlap.
  */
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { ArrowUpRight, Disc3, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowUpRight,
+  Disc3,
+  LoaderCircle,
+  Pause,
+  Play,
+  X,
+} from "lucide-react";
 import { squarify, type TileRect } from "@/components/music/treemap";
 import { ArtistArt, CoverArt } from "@/components/music/covers";
+import { DizzyFaceIcon } from "@/components/dizzy-icon";
+import { useNavigationMotion } from "@/components/motion-provider";
 import {
-  albumById,
-  albumTracklist,
-  artists,
-  playsFor,
-  recentAlbums,
-  recentScrobbles,
-  type Album,
-  type Artist,
-} from "@/lib/music";
+  MusicApiError,
+  fetchRecentAlbums,
+  fetchRecentArtists,
+  fetchRecentTracks,
+  fetchTrackPreview,
+  formatRelativeTime,
+  isValidImageUrl,
+  type RecentAlbum,
+  type RecentArtist,
+  type RecentTrack,
+} from "@/lib/music-api";
+import { usePreviewAudio } from "@/lib/use-preview-audio";
+import type { Album, Artist } from "@/lib/music";
 import { useDevState } from "@/lib/dev-store";
 import { NAV_SETTLED_EVENT } from "@/lib/motion";
 
@@ -46,18 +66,59 @@ const MODES: { key: Mode; label: string }[] = [
 
 const MIN_COLLAGE_ITEMS = 10;
 const MAX_TILT = 10;
+/** Dwell time required on a Recently Played tile before blur + preview request fires. */
+const PREVIEW_INTENT_MS = 450;
+/** Auto-retry interval when the music backend cannot be reached. */
+const RETRY_INTERVAL_SEC = 30;
+
+type LoadErrorState = {
+  status: number | null;
+  label: string;
+  message: string;
+};
+
+function toLoadError(err: unknown): LoadErrorState {
+  if (err instanceof MusicApiError) {
+    return {
+      status: err.status,
+      label: err.statusLabel,
+      message: "Unable to communicate with the music backend.",
+    };
+  }
+  return {
+    status: 503,
+    label: "Service Unavailable",
+    message: "Unable to communicate with the music backend.",
+  };
+}
+
+const HOVER_POP_SPRING = {
+  type: "spring" as const,
+  stiffness: 420,
+  damping: 28,
+  mass: 0.65,
+};
+
+const SPOTLIGHT_SPRING = {
+  type: "spring" as const,
+  stiffness: 360,
+  damping: 30,
+  mass: 0.8,
+};
 
 type WallNode = {
   key: string;
+  rank: number;
   title: string;
   sub: string;
   meta: string;
   weight: number;
+  imageUrl: string | null;
   art: ReactNode;
   modalSub: string;
-  listLabel: string;
-  rows: { name: string; right: string }[];
-  spotifyQuery: string;
+  previewTrackId: string | null;
+  spotifyUrl: string;
+  kind: Mode;
 };
 
 type HoleRect = { x: number; y: number; w: number; h: number };
@@ -66,22 +127,129 @@ function clamp(min: number, v: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
+function resetTileTilt(el: HTMLDivElement) {
+  el.style.setProperty("--rx", "0deg");
+  el.style.setProperty("--ry", "0deg");
+  el.style.setProperty("--gx", "50%");
+  el.style.setProperty("--gy", "50%");
+}
+
 function sameHole(a: HoleRect | null, b: HoleRect | null): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
+/** Gentle recency-weighted area so top tiles feel larger without crushing older ones. */
+function recencyWeight(index: number): number {
+  return Math.max(260, Math.round(1000 * Math.pow(0.955, index)));
+}
+
+function FallbackCover({ label }: { label: string }) {
+  const initials = label
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
+
+  return (
+    <div className="fm-cover-fallback" aria-hidden="true">
+      {initials ? (
+        <span className="fm-cover-initials">{initials}</span>
+      ) : (
+        <Disc3 width={32} height={32} strokeWidth={1.6} />
+      )}
+    </div>
+  );
+}
+
 export function TreemapWall() {
+  const { animationsEnabled, isDesktop } = useNavigationMotion();
+  const audio = usePreviewAudio();
+  const dev = useDevState();
+
   const [mode, setMode] = useState<Mode>("tracks");
   const [selected, setSelected] = useState<WallNode | null>(null);
+  const [focused, setFocused] = useState<WallNode | null>(null);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [topHole, setTopHole] = useState<HoleRect | null>(null);
   const [bottomHole, setBottomHole] = useState<HoleRect | null>(null);
+
+  const [tracks, setTracks] = useState<RecentTrack[]>([]);
+  const [albums, setAlbums] = useState<RecentAlbum[]>([]);
+  const [artists, setArtists] = useState<RecentArtist[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<LoadErrorState | null>(null);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [modalPreviewUrl, setModalPreviewUrl] = useState<string | null>(null);
+  const [modalPreviewLoading, setModalPreviewLoading] = useState(false);
+
   const wallRef = useRef<HTMLDivElement>(null);
-  const dev = useDevState();
+  const intentTimerRef = useRef<number | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const activeHoverKeyRef = useRef<string | null>(null);
+  const focusedKeyRef = useRef<string | null>(null);
+  const modalPreviewAbortRef = useRef<AbortController | null>(null);
+
+  const clearHoverIntent = useCallback(() => {
+    if (intentTimerRef.current !== null) {
+      window.clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+    if (previewAbortRef.current) {
+      previewAbortRef.current.abort();
+      previewAbortRef.current = null;
+    }
+  }, []);
+
+  const dismissSpotlight = useCallback(() => {
+    activeHoverKeyRef.current = null;
+    focusedKeyRef.current = null;
+    setHoveredKey(null);
+    setFocused(null);
+    clearHoverIntent();
+    audio.stop();
+  }, [audio, clearHoverIntent]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      fetchRecentTracks(24, controller.signal),
+      fetchRecentAlbums(20, controller.signal),
+      fetchRecentArtists(20, controller.signal),
+    ])
+      .then(([recentData, albumData, artistData]) => {
+        if (controller.signal.aborted) return;
+        setTracks(recentData);
+        setAlbums(albumData);
+        setArtists(artistData);
+        setLoadError(null);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof Error && err.name === "AbortError") return;
+        setLoadError(toLoadError(err));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [retryAttempt]);
+
+  // Automatically retry silently every 30 seconds after a failed attempt.
+  useEffect(() => {
+    if (!loadError || loading) return;
+    const retry = window.setTimeout(() => {
+      setLoading(true);
+      setRetryAttempt((n) => n + 1);
+    }, RETRY_INTERVAL_SEC * 1000);
+    return () => window.clearTimeout(retry);
+  }, [loadError, loading]);
+
   // Measure the wall, the floating top nav bar, and the floating bottom dock.
-  // Both bars punch clean holes so the collage wraps around them edge-to-edge.
   useEffect(() => {
     const el = wallRef.current;
     if (!el) return;
@@ -147,13 +315,76 @@ export function TreemapWall() {
     };
   }, []);
 
+  const closeModal = useCallback(() => {
+    modalPreviewAbortRef.current?.abort();
+    modalPreviewAbortRef.current = null;
+    setModalPreviewUrl(null);
+    setModalPreviewLoading(false);
+    audio.stop();
+    setSelected(null);
+  }, [audio]);
+
+  // Dismiss spotlight/modal on Escape and stop audio if tab loses focus.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setSelected(null);
+      if (e.key === "Escape") {
+        closeModal();
+        dismissSpotlight();
+      }
     };
+    const onBlur = () => dismissSpotlight();
+    const onVisibility = () => {
+      if (document.hidden) dismissSpotlight();
+    };
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [closeModal, dismissSpotlight]);
+
+  // Clean up timers & requests on unmount.
+  useEffect(() => {
+    return () => {
+      clearHoverIntent();
+      modalPreviewAbortRef.current?.abort();
+    };
+  }, [clearHoverIntent]);
+
+  // Clean up modal preview fetch on unmount / selection changes.
+  useEffect(() => {
+    return () => {
+      modalPreviewAbortRef.current?.abort();
+    };
+  }, [selected]);
+
+  const markImageFailed = useCallback((url: string) => {
+    setFailedImages((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
   }, []);
+
+  const renderRealArt = useCallback(
+    (url: string | null, label: string) => {
+      if (isValidImageUrl(url) && !failedImages[url]) {
+        return (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={url}
+            alt=""
+            className="fm-img"
+            decoding="async"
+            loading="lazy"
+            onError={() => markImageFailed(url)}
+          />
+        );
+      }
+      return <FallbackCover label={label} />;
+    },
+    [failedImages, markImageFailed]
+  );
 
   const ranked = useMemo<WallNode[]>(() => {
     const customNodes: WallNode[] = dev.customMusic
@@ -162,7 +393,7 @@ export function TreemapWall() {
         if (mode === "albums") return item.kind === "album";
         return item.kind === "track";
       })
-      .map((item) => {
+      .map((item, idx) => {
         if (mode === "artists") {
           const fakeArtist: Artist = {
             id: item.id,
@@ -174,15 +405,17 @@ export function TreemapWall() {
           };
           return {
             key: item.id,
+            rank: idx + 1,
             title: item.title,
             sub: "Custom artist",
             meta: `${item.plays} plays`,
             weight: item.plays,
+            imageUrl: null,
             art: <ArtistArt artist={fakeArtist} />,
             modalSub: `Custom artist · ${item.plays} plays`,
-            listLabel: "Top tracks",
-            rows: [{ name: `${item.title} (Demo Track)`, right: `${item.plays} plays` }],
-            spotifyQuery: item.title,
+            previewTrackId: null,
+            spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(item.title)}`,
+            kind: "artists",
           };
         }
         const fakeAlbum: Album = {
@@ -198,97 +431,81 @@ export function TreemapWall() {
         };
         return {
           key: item.id,
+          rank: idx + 1,
           title: item.title,
           sub: item.artist,
           meta: item.at,
           weight: item.plays,
+          imageUrl: null,
           art: <CoverArt album={fakeAlbum} />,
           modalSub:
             mode === "albums"
               ? `${item.artist} · ${item.year}`
               : `${item.artist} · ${item.album}`,
-          listLabel: mode === "albums" ? "Tracklist" : "From the album",
-          rows: [{ name: item.title, right: `${item.plays} plays` }],
-          spotifyQuery: `${item.artist} ${item.title}`,
+          previewTrackId: null,
+          spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(`${item.artist} ${item.title}`)}`,
+          kind: mode,
         };
       });
 
-    if (dev.hidePlaceholderMusic) {
-      return customNodes;
-    }
-
     if (mode === "artists") {
-      const builtIn = [...artists]
-        .map((artist) => {
-          const plays = playsFor(artist.base, artist.id);
-          const album = albumById(artist.albumId);
-          return {
-            key: `ar-${artist.id}`,
-            title: artist.name,
-            sub: album ? album.title : "Artist",
-            meta: `${plays} plays`,
-            weight: plays,
-            art: <ArtistArt artist={artist} />,
-            modalSub: album ? `Artist · ${album.title} (${album.year})` : "Artist",
-            listLabel: "Top tracks",
-            rows: album
-              ? albumTracklist(album.id).map((r) => ({
-                  name: r.title,
-                  right: `${r.plays} plays`,
-                }))
-              : [],
-            spotifyQuery: artist.name,
-          };
-        })
-        .sort((a, b) => b.weight - a.weight);
-      return [...customNodes, ...builtIn];
+      const realNodes = artists.map((ar, idx) => ({
+        key: `ar-${ar.artist_id}`,
+        rank: customNodes.length + idx + 1,
+        title: ar.name,
+        sub: "Artist",
+        meta: formatRelativeTime(ar.last_played_at),
+        weight: recencyWeight(idx),
+        imageUrl: isValidImageUrl(ar.image_url) ? ar.image_url : null,
+        art: renderRealArt(ar.image_url, ar.name),
+        modalSub: `Last played ${formatRelativeTime(ar.last_played_at)}`,
+        previewTrackId: ar.preview_track_id || null,
+        spotifyUrl:
+          ar.spotify_url ||
+          `https://open.spotify.com/search/${encodeURIComponent(ar.name)}`,
+        kind: "artists" as const,
+      }));
+      return [...customNodes, ...realNodes];
     }
 
     if (mode === "albums") {
-      const builtIn = recentAlbums.map(({ albumId, at }) => {
-        const album = albumById(albumId);
-        const weight = album ? playsFor(album.base, album.id) : 1;
-        return {
-          key: `al-${albumId}`,
-          title: album?.title ?? albumId,
-          sub: album?.artist ?? "",
-          meta: at,
-          weight,
-          art: album ? <CoverArt album={album} /> : null,
-          modalSub: album ? `${album.artist} · ${album.year}` : "",
-          listLabel: "Tracklist",
-          rows: albumTracklist(albumId).map((r) => ({
-            name: r.title,
-            right: `${r.plays} plays`,
-          })),
-          spotifyQuery: album ? `${album.artist} ${album.title}` : albumId,
-        };
-      });
-      return [...customNodes, ...builtIn];
+      const realNodes = albums.map((al, idx) => ({
+        key: `al-${al.album_id}`,
+        rank: customNodes.length + idx + 1,
+        title: al.name,
+        sub: al.artist_name,
+        meta: formatRelativeTime(al.last_played_at),
+        weight: recencyWeight(idx),
+        imageUrl: isValidImageUrl(al.image_url) ? al.image_url : null,
+        art: renderRealArt(al.image_url, al.name),
+        modalSub: `${al.artist_name} · ${formatRelativeTime(al.last_played_at)}`,
+        previewTrackId: al.preview_track_id || null,
+        spotifyUrl:
+          al.spotify_url ||
+          `https://open.spotify.com/search/${encodeURIComponent(`${al.artist_name} ${al.name}`)}`,
+        kind: "albums" as const,
+      }));
+      return [...customNodes, ...realNodes];
     }
 
-    const builtIn = recentScrobbles.map((s) => {
-      const album = albumById(s.albumId);
-      const trackRow = albumTracklist(s.albumId).find((t) => t.title === s.track);
-      const plays = trackRow?.plays ?? 1;
-      return {
-        key: s.key,
-        title: s.track,
-        sub: s.artist,
-        meta: s.at,
-        weight: Math.max(1, plays),
-        art: album ? <CoverArt album={album} /> : null,
-        modalSub: album ? `${s.artist} · ${album.title}` : s.artist,
-        listLabel: "From the album",
-        rows: albumTracklist(s.albumId).map((r) => ({
-          name: r.title,
-          right: `${r.plays} plays`,
-        })),
-        spotifyQuery: `${s.artist} ${s.track}`,
-      };
-    });
-    return [...customNodes, ...builtIn];
-  }, [mode, dev.customMusic, dev.hidePlaceholderMusic]);
+    const realNodes = tracks.map((t, idx) => ({
+      key: `tr-${t.track_id}-${t.played_at}`,
+      rank: customNodes.length + idx + 1,
+      title: t.name,
+      sub: t.artist_name,
+      meta: formatRelativeTime(t.played_at),
+      weight: recencyWeight(idx),
+      imageUrl: isValidImageUrl(t.image_url) ? t.image_url : null,
+      art: renderRealArt(t.image_url, t.name),
+      modalSub: `${t.artist_name} · ${formatRelativeTime(t.played_at)}`,
+      previewTrackId: t.track_id,
+      spotifyUrl:
+        t.spotify_url ||
+        `https://open.spotify.com/search/${encodeURIComponent(`${t.artist_name} ${t.name}`)}`,
+      kind: "tracks" as const,
+    }));
+    return [...customNodes, ...realNodes];
+  }, [mode, dev.customMusic, tracks, albums, artists, renderRealArt]);
 
   const hasEnough = ranked.length >= MIN_COLLAGE_ITEMS;
 
@@ -296,10 +513,6 @@ export function TreemapWall() {
   const placed = useMemo<Placement[]>(() => {
     if (!box || !hasEnough) return [];
 
-    // Clean 3-column decomposition matching ruu.by/lastfm:
-    // full-height left & right columns flanking the shared center bars,
-    // and the center column strictly between top nav and bottom dock.
-    // Zero skinny horizontal strips and zero cropped monograms.
     const topY = topHole ? topHole.y + topHole.h : 0;
     const bottomY = bottomHole ? bottomHole.y : box.h;
     const centerH = Math.max(0, bottomY - topY);
@@ -310,7 +523,8 @@ export function TreemapWall() {
     const hasBottomSides = Boolean(bottomHole && bottomHole.w < box.w);
 
     if (hasTopSides && topHole) {
-      const leftW = hasBottomSides && bottomHole ? Math.min(topHole.x, bottomHole.x) : topHole.x;
+      const leftW =
+        hasBottomSides && bottomHole ? Math.min(topHole.x, bottomHole.x) : topHole.x;
       const rightEdge =
         hasBottomSides && bottomHole
           ? Math.max(topHole.x + topHole.w, bottomHole.x + bottomHole.w)
@@ -320,16 +534,19 @@ export function TreemapWall() {
       if (leftW >= 96) regions.push({ x: 0, y: 0, w: leftW, h: box.h });
       if (rightW >= 96) regions.push({ x: rightEdge, y: 0, w: rightW, h: box.h });
       if (centerH >= 72) {
-        regions.push({ x: leftW, y: topY, w: Math.max(0, rightEdge - leftW), h: centerH });
+        regions.push({
+          x: leftW,
+          y: topY,
+          w: Math.max(0, rightEdge - leftW),
+          h: centerH,
+        });
       }
     } else if (centerH >= 72) {
-      // Narrow viewport: single band strictly between top nav and bottom dock.
       regions.push({ x: 0, y: topY, w: box.w, h: centerH });
     }
 
     if (regions.length === 0) regions.push({ x: 0, y: 0, w: box.w, h: box.h });
 
-    // Share tiles proportionally to each region's area.
     const n = ranked.length;
     const areas = regions.map((r) => r.w * r.h);
     const total = areas.reduce((a, b) => a + b, 0);
@@ -376,8 +593,169 @@ export function TreemapWall() {
     return out;
   }, [ranked, box, topHole, bottomHole, hasEnough]);
 
+  const startTrackSpotlight = useCallback(
+    async (node: WallNode) => {
+      if (activeHoverKeyRef.current !== node.key) return;
+      if (mode !== "tracks" || !isDesktop || selected) return;
+
+      focusedKeyRef.current = node.key;
+      setFocused(node);
+
+      if (!node.previewTrackId) {
+        audio.setStatus("unavailable");
+        return;
+      }
+
+      const controller = new AbortController();
+      previewAbortRef.current = controller;
+      audio.setStatus("loading");
+
+      try {
+        const url = await fetchTrackPreview(node.previewTrackId, controller.signal);
+        if (controller.signal.aborted || focusedKeyRef.current !== node.key) {
+          return;
+        }
+        if (!url) {
+          audio.setStatus("unavailable");
+          return;
+        }
+        await audio.play(url);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        if (focusedKeyRef.current === node.key) {
+          audio.setStatus("error");
+        }
+      } finally {
+        if (previewAbortRef.current === controller) {
+          previewAbortRef.current = null;
+        }
+      }
+    },
+    [audio, isDesktop, mode, selected]
+  );
+
+  const nodeByKey = useMemo(() => {
+    const map = new Map<string, WallNode>();
+    for (const node of ranked) map.set(node.key, node);
+    return map;
+  }, [ranked]);
+
+  const handleNodePointerEnter = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (!isDesktop || e.pointerType !== "mouse" || selected) return;
+      const key = e.currentTarget.dataset.nodeKey;
+      const node = key ? nodeByKey.get(key) : undefined;
+      if (!node) return;
+
+      setHoveredKey(node.key);
+      if (mode !== "tracks") return;
+
+      // Cancel any pending timer/fetch from previous tile so sweeping never hits backend.
+      clearHoverIntent();
+      activeHoverKeyRef.current = node.key;
+
+      intentTimerRef.current = window.setTimeout(() => {
+        intentTimerRef.current = null;
+        if (activeHoverKeyRef.current === node.key) {
+          void startTrackSpotlight(node);
+        }
+      }, PREVIEW_INTENT_MS);
+    },
+    [isDesktop, selected, nodeByKey, mode, clearHoverIntent, startTrackSpotlight]
+  );
+
+  const handleNodePointerLeave = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      resetTileTilt(e.currentTarget);
+      if (
+        e.relatedTarget instanceof Node &&
+        e.currentTarget.contains(e.relatedTarget)
+      ) {
+        return;
+      }
+      const key = e.currentTarget.dataset.nodeKey;
+      if (key && activeHoverKeyRef.current === key) {
+        dismissSpotlight();
+      } else if (key) {
+        setHoveredKey((prev) => (prev === key ? null : prev));
+      }
+    },
+    [dismissSpotlight]
+  );
+
+  const handleOpenModalFromEvent = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement> | ReactKeyboardEvent<HTMLDivElement>) => {
+      const key = e.currentTarget.dataset.nodeKey;
+      const node = key ? nodeByKey.get(key) : undefined;
+      if (!node) return;
+      dismissSpotlight();
+      modalPreviewAbortRef.current?.abort();
+      modalPreviewAbortRef.current = null;
+      setModalPreviewUrl(null);
+      setModalPreviewLoading(false);
+      setSelected(node);
+    },
+    [dismissSpotlight, nodeByKey]
+  );
+
+  const handleNodeKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleOpenModalFromEvent(e);
+      }
+    },
+    [handleOpenModalFromEvent]
+  );
+
+  const handleSwitchMode = useCallback(
+    (next: Mode) => {
+      dismissSpotlight();
+      setMode(next);
+    },
+    [dismissSpotlight]
+  );
+
+  const handleToggleModalPreview = useCallback(async () => {
+    if (!selected?.previewTrackId) return;
+
+    if (modalPreviewUrl && audio.playingUrl === modalPreviewUrl && audio.isPlaying) {
+      audio.stop();
+      return;
+    }
+
+    if (modalPreviewUrl) {
+      await audio.play(modalPreviewUrl);
+      return;
+    }
+
+    const controller = new AbortController();
+    modalPreviewAbortRef.current = controller;
+    setModalPreviewLoading(true);
+    try {
+      const url = await fetchTrackPreview(selected.previewTrackId, controller.signal);
+      if (controller.signal.aborted) return;
+      setModalPreviewUrl(url);
+      if (!url) {
+        audio.setStatus("unavailable");
+        return;
+      }
+      await audio.play(url);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      audio.setStatus("error");
+    } finally {
+      if (modalPreviewAbortRef.current === controller) {
+        modalPreviewAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setModalPreviewLoading(false);
+      }
+    }
+  }, [selected, modalPreviewUrl, audio]);
+
   function tiltMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.pointerType !== "mouse") return;
+    if (!animationsEnabled || e.pointerType !== "mouse") return;
     const el = e.currentTarget;
     const rect = el.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width - 0.5;
@@ -388,42 +766,81 @@ export function TreemapWall() {
     el.style.setProperty("--gy", `${(50 + py * 100).toFixed(1)}%`);
   }
 
-  function tiltLeave(e: ReactPointerEvent<HTMLDivElement>) {
-    const el = e.currentTarget;
-    el.style.setProperty("--rx", "0deg");
-    el.style.setProperty("--ry", "0deg");
-    el.style.setProperty("--gx", "50%");
-    el.style.setProperty("--gy", "50%");
-  }
+  const modalIsPlaying = Boolean(
+    modalPreviewUrl && audio.playingUrl === modalPreviewUrl && audio.isPlaying
+  );
 
   return (
     <>
       <div className="fm-wall" ref={wallRef} data-ready={box ? "true" : "false"}>
         {!hasEnough ? (
           <div className="fm-empty-wrap">
-            <div className="bento-card fm-empty-card rise-in" role="status" aria-live="polite">
-              <div className="fm-empty-icon" aria-hidden="true">
-                <Disc3 strokeWidth={1.8} />
+            {loadError ? (
+              <div
+                className="fm-error-stage rise-in"
+                role="status"
+                aria-live="polite"
+                aria-label={`${loadError.status ?? "Offline"} ${loadError.label}`}
+              >
+                <div className="http-status-emoji http-status-emoji-lg" aria-hidden="true">
+                  <DizzyFaceIcon width={88} height={88} strokeWidth={1.5} />
+                </div>
+                <div className="http-status-stack">
+                  <span className="http-status-code http-status-code-lg">
+                    {loadError.status !== null ? loadError.status : "OFFLINE"}
+                  </span>
+                  <span className="http-status-meta http-status-meta-lg">
+                    {loadError.label}
+                  </span>
+                </div>
               </div>
-              <h2 className="fm-empty-title">Waiting for the dev to play some music</h2>
-              <p className="fm-empty-sub">
-                {ranked.length === 0
-                  ? "No listening history fetched yet. The collage appears once at least 10 items are played."
-                  : `${ranked.length} of ${MIN_COLLAGE_ITEMS} played — the collage fills up once at least ${MIN_COLLAGE_ITEMS} ${mode} are logged.`}
-              </p>
-            </div>
+            ) : (
+              <div className="bento-card fm-empty-card rise-in" role="status" aria-live="polite">
+                <div className="fm-empty-icon" aria-hidden="true">
+                  {loading ? (
+                    <LoaderCircle className="fm-spin" strokeWidth={1.8} />
+                  ) : (
+                    <Disc3 strokeWidth={1.8} />
+                  )}
+                </div>
+                <h2 className="fm-empty-title">
+                  {loading
+                    ? "Loading listening history..."
+                    : "Waiting for the dev to play some music"}
+                </h2>
+                <p className="fm-empty-sub">
+                  {loading
+                    ? "Fetching recently played tracks, artists, and albums from Spotify sync."
+                    : ranked.length === 0
+                      ? "No listening history synced yet. The collage appears once at least 10 items are played."
+                      : `${ranked.length} of ${MIN_COLLAGE_ITEMS} played — the collage fills up once at least ${MIN_COLLAGE_ITEMS} ${mode} are logged.`}
+                </p>
+              </div>
+            )}
           </div>
         ) : (
-          placed.map(({ node, rect }, i) => {
+          placed.map(({ node, rect }) => {
             const d = Math.sqrt(rect.w * rect.h);
-            const nameFs = clamp(12, d * 0.13, 28);
+            const nameFs = clamp(12, d * 0.13, 26);
             const labelFs = clamp(10, d * 0.068, 13.5);
+            const isHovered = isDesktop && hoveredKey === node.key;
+            const isFocused = isDesktop && focused?.key === node.key;
+            const targetScale =
+              animationsEnabled && isHovered
+                ? mode === "tracks"
+                  ? 1.045
+                  : 1.022
+                : 1;
+
             return (
               <div
                 key={node.key}
                 role="button"
                 tabIndex={0}
                 className="fm-node"
+                data-node-key={node.key}
+                data-hovered={isHovered ? "true" : undefined}
+                data-focused={isFocused ? "true" : undefined}
                 style={
                   {
                     left: `${rect.x}px`,
@@ -436,40 +853,122 @@ export function TreemapWall() {
                     "--gy": "50%",
                   } as CSSProperties
                 }
+                onPointerEnter={handleNodePointerEnter}
                 onPointerMove={tiltMove}
-                onPointerLeave={tiltLeave}
-                onPointerCancel={tiltLeave}
-                onClick={() => setSelected(node)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelected(node);
-                  }
-                }}
+                onPointerLeave={handleNodePointerLeave}
+                onPointerCancel={handleNodePointerLeave}
+                onClick={handleOpenModalFromEvent}
+                onKeyDown={handleNodeKeyDown}
                 aria-label={`${node.title}${node.sub ? `, ${node.sub}` : ""}, ${node.meta}`}
               >
-                <div className="fm-art">{node.art}</div>
-                <div className="fm-shade" aria-hidden="true" />
-                <div className="fm-top" style={{ fontSize: `${labelFs}px` }} aria-hidden="true">
-                  <span className="fm-rank">#{i + 1}</span>
-                  <span className="fm-plays">{node.meta}</span>
-                </div>
-                <div className="fm-info" aria-hidden="true">
-                  <h3 className="fm-name" style={{ fontSize: `${nameFs}px` }}>
-                    {node.title}
-                  </h3>
-                  {node.sub && d > 64 && (
-                    <p className="fm-sub" style={{ fontSize: `${Math.round(nameFs * 0.6)}px` }}>
-                      {node.sub}
-                    </p>
-                  )}
-                </div>
-                <div className="fm-glare" aria-hidden="true" />
+                {animationsEnabled ? (
+                  <motion.div
+                    className="fm-node-inner"
+                    initial={false}
+                    animate={{
+                      scale: targetScale,
+                    }}
+                    transition={HOVER_POP_SPRING}
+                  >
+                    <div className="fm-art">{node.art}</div>
+                    <div className="fm-shade" aria-hidden="true" />
+                    <div className="fm-top" style={{ fontSize: `${labelFs}px` }} aria-hidden="true">
+                      <span className="fm-rank">#{node.rank}</span>
+                      <span className="fm-plays">{node.meta}</span>
+                    </div>
+                    <div className="fm-info" aria-hidden="true">
+                      <h3 className="fm-name" style={{ fontSize: `${nameFs}px` }}>
+                        {node.title}
+                      </h3>
+                      {node.sub && d > 64 && (
+                        <p className="fm-sub" style={{ fontSize: `${Math.round(nameFs * 0.6)}px` }}>
+                          {node.sub}
+                        </p>
+                      )}
+                    </div>
+                    <div className="fm-glare" aria-hidden="true" />
+                  </motion.div>
+                ) : (
+                  <div className="fm-node-inner">
+                    <div className="fm-art">{node.art}</div>
+                    <div className="fm-shade" aria-hidden="true" />
+                    <div className="fm-top" style={{ fontSize: `${labelFs}px` }} aria-hidden="true">
+                      <span className="fm-rank">#{node.rank}</span>
+                      <span className="fm-plays">{node.meta}</span>
+                    </div>
+                    <div className="fm-info" aria-hidden="true">
+                      <h3 className="fm-name" style={{ fontSize: `${nameFs}px` }}>
+                        {node.title}
+                      </h3>
+                      {node.sub && d > 64 && (
+                        <p className="fm-sub" style={{ fontSize: `${Math.round(nameFs * 0.6)}px` }}>
+                          {node.sub}
+                        </p>
+                      )}
+                    </div>
+                    <div className="fm-glare" aria-hidden="true" />
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
+
+      {/* Desktop Recently Played full-page blur + 1:1 album spotlight (pointer-events: none) */}
+      <AnimatePresence>
+        {isDesktop && mode === "tracks" && focused && !selected && (
+          <div className="fm-spotlight-layer" aria-hidden="true">
+            <motion.div
+              key="spotlight-backdrop"
+              className="fm-spotlight-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={
+                animationsEnabled
+                  ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0 }
+              }
+            />
+            <motion.div
+              key={focused.key}
+              className="fm-spotlight-card"
+              initial={
+                animationsEnabled
+                  ? { opacity: 0, scale: 0.88, y: 12 }
+                  : { opacity: 1 }
+              }
+              animate={
+                animationsEnabled
+                  ? { opacity: 1, scale: 1, y: 0 }
+                  : { opacity: 1 }
+              }
+              exit={
+                animationsEnabled
+                  ? { opacity: 0, scale: 0.92, y: 6 }
+                  : { opacity: 0 }
+              }
+              transition={
+                animationsEnabled ? SPOTLIGHT_SPRING : { duration: 0 }
+              }
+            >
+              <div className="fm-spotlight-art">{focused.art}</div>
+              <div className="fm-spotlight-scrim" />
+              <div className="fm-spotlight-top">
+                <span className="fm-spotlight-badge">#{focused.rank}</span>
+                {focused.meta && (
+                  <span className="fm-spotlight-badge">{focused.meta}</span>
+                )}
+              </div>
+              <div className="fm-spotlight-bottom">
+                <h2 className="fm-spotlight-title">{focused.title}</h2>
+                <p className="fm-spotlight-artist">{focused.sub}</p>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <div className="fm-dock">
         <div className="fm-bar" role="group" aria-label="Library views">
@@ -479,7 +978,7 @@ export function TreemapWall() {
               type="button"
               className="fm-ctl"
               data-active={mode === m.key ? "true" : undefined}
-              onClick={() => setMode(m.key)}
+              onClick={() => handleSwitchMode(m.key)}
             >
               {m.label}
             </button>
@@ -488,7 +987,7 @@ export function TreemapWall() {
       </div>
 
       {selected && (
-        <div className="fm-modal-backdrop" onClick={() => setSelected(null)}>
+        <div className="fm-modal-backdrop" onClick={closeModal}>
           <div
             className="fm-modal"
             role="dialog"
@@ -508,7 +1007,7 @@ export function TreemapWall() {
                 <div className="fm-modal-actions">
                   <a
                     className="fm-icon-btn"
-                    href={`https://open.spotify.com/search/${encodeURIComponent(selected.spotifyQuery)}`}
+                    href={selected.spotifyUrl}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Open in Spotify"
@@ -518,7 +1017,7 @@ export function TreemapWall() {
                   <button
                     type="button"
                     className="fm-icon-btn"
-                    onClick={() => setSelected(null)}
+                    onClick={closeModal}
                     aria-label="Close details"
                   >
                     <X width={15} height={15} strokeWidth={2.2} aria-hidden="true" />
@@ -526,15 +1025,54 @@ export function TreemapWall() {
                 </div>
               </div>
 
-              <span className="fm-list-label">{selected.listLabel}</span>
-              <div className="fm-list">
-                {selected.rows.map((row, i) => (
-                  <div className="fm-list-row" key={`${row.name}-${i}`}>
-                    <span className="fm-list-rank">{i + 1}</span>
-                    <span className="fm-list-name">{row.name}</span>
-                    <span className="fm-list-plays">{row.right}</span>
+              <div className="fm-modal-meta-body">
+                {selected.previewTrackId && (
+                  <button
+                    type="button"
+                    className="fm-preview-btn"
+                    onClick={() => void handleToggleModalPreview()}
+                    disabled={modalPreviewLoading}
+                  >
+                    {modalPreviewLoading ? (
+                      <LoaderCircle className="fm-spin" width={15} height={15} strokeWidth={2} aria-hidden="true" />
+                    ) : modalIsPlaying ? (
+                      <Pause width={15} height={15} strokeWidth={2.2} aria-hidden="true" />
+                    ) : (
+                      <Play width={15} height={15} strokeWidth={2.2} aria-hidden="true" />
+                    )}
+                    <span>
+                      {modalPreviewLoading
+                        ? "Loading preview..."
+                        : modalIsPlaying
+                          ? "Pause preview"
+                          : "Play 30s preview"}
+                    </span>
+                  </button>
+                )}
+
+                <span className="fm-list-label">Details</span>
+                <div className="fm-list">
+                  <div className="fm-list-row fm-detail-row">
+                    <span className="fm-detail-key">Type</span>
+                    <span className="fm-detail-val">
+                      {selected.kind === "tracks"
+                        ? "Track"
+                        : selected.kind === "albums"
+                          ? "Album"
+                          : "Artist"}
+                    </span>
                   </div>
-                ))}
+                  <div className="fm-list-row fm-detail-row">
+                    <span className="fm-detail-key">Rank</span>
+                    <span className="fm-detail-val">#{selected.rank}</span>
+                  </div>
+                  {selected.meta && (
+                    <div className="fm-list-row fm-detail-row">
+                      <span className="fm-detail-key">Last played</span>
+                      <span className="fm-detail-val">{selected.meta}</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
