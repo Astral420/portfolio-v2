@@ -1830,14 +1830,6 @@ a.bento-link:hover,
   min-width: 0;
 }
 
-.mb-step-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  flex: none;
-}
-
 .mb-step-text {
   white-space: nowrap;
   overflow: hidden;

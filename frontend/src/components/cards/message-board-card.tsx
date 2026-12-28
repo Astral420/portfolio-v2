@@ -34,9 +34,11 @@ type ComposerPhase = "message" | "deleting" | "typing-prompt" | "name";
 
 const MESSAGE_PLACEHOLDER = "Leave a message...";
 const NAME_PROMPT_PLACEHOLDER = "Your name? (optional)";
-const DELETE_TICK_MS = 20;
-const TYPE_TICK_MS = 24;
+const DELETE_TICK_MS = 28;
+const DELETE_PAUSE_MS = 120;
+const TYPE_TICK_MS = 36;
 const CLOCK_REFRESH_MS = 30_000;
+const NEAR_BOTTOM_PX = 80;
 
 function mergeMessages(
   existing: BoardMessage[],
@@ -46,7 +48,11 @@ function mergeMessages(
   const byId = new Map<number, BoardMessage>();
   for (const m of existing) byId.set(m.message_id, m);
   for (const m of incoming) byId.set(m.message_id, m);
-  return Array.from(byId.values()).sort((a, b) => b.message_id - a.message_id);
+  return Array.from(byId.values()).sort((a, b) => a.message_id - b.message_id);
+}
+
+function isNearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
 }
 
 function prefersReducedMotion(): boolean {
@@ -61,7 +67,7 @@ export function MessageBoardCard() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   const [phase, setPhase] = useState<ComposerPhase>("message");
   const [inputValue, setInputValue] = useState("");
@@ -73,20 +79,32 @@ export function MessageBoardCard() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const animTimerRef = useRef<number | null>(null);
+  const animTimeoutRef = useRef<number | null>(null);
+  const didInitialScrollRef = useRef(false);
 
   const clearAnimTimer = useCallback(() => {
     if (animTimerRef.current !== null) {
       window.clearInterval(animTimerRef.current);
       animTimerRef.current = null;
     }
+    if (animTimeoutRef.current !== null) {
+      window.clearTimeout(animTimeoutRef.current);
+      animTimeoutRef.current = null;
+    }
   }, []);
 
   useEffect(() => clearAnimTimer, [clearAnimTimer]);
 
-  // Keep relative timestamps fresh without reloading.
+  // Keep relative timestamps fresh without reloading, and defer the initial
+  // clock read out of render so Next.js can prerender the route cleanly.
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), CLOCK_REFRESH_MS);
-    return () => window.clearInterval(id);
+    const syncClock = () => setNowMs(Date.now());
+    const initId = window.setTimeout(syncClock, 0);
+    const intervalId = window.setInterval(syncClock, CLOCK_REFRESH_MS);
+    return () => {
+      window.clearTimeout(initId);
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   // Load newest messages from the Go backend proxy.
@@ -99,6 +117,14 @@ export function MessageBoardCard() {
         setMessages((prev) => mergeMessages(prev, res.messages));
         setNextBefore(res.next_before);
         setLoadError(null);
+        setNowMs(Date.now());
+        if (!didInitialScrollRef.current) {
+          didInitialScrollRef.current = true;
+          requestAnimationFrame(() => {
+            const el = scrollRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+          });
+        }
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -124,8 +150,17 @@ export function MessageBoardCard() {
       try {
         const msg = JSON.parse(event.data) as BoardMessage;
         if (typeof msg?.message_id !== "number") return;
+        const shouldStick = scrollRef.current
+          ? isNearBottom(scrollRef.current)
+          : false;
         setMessages((prev) => mergeMessages(prev, [msg]));
         setNowMs(Date.now());
+        if (shouldStick) {
+          requestAnimationFrame(() => {
+            const el = scrollRef.current;
+            if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+          });
+        }
       } catch {
         // Ignore malformed SSE payloads.
       }
@@ -148,6 +183,9 @@ export function MessageBoardCard() {
     if (loadingMore || nextBefore === null) return;
     setLoadingMore(true);
     setSubmitError(null);
+    const el = scrollRef.current;
+    const prevScrollHeight = el?.scrollHeight ?? 0;
+    const prevScrollTop = el?.scrollTop ?? 0;
     try {
       const res = await fetchMessages({
         limit: DEFAULT_MESSAGES_LIMIT,
@@ -155,6 +193,13 @@ export function MessageBoardCard() {
       });
       setMessages((prev) => mergeMessages(prev, res.messages));
       setNextBefore(res.next_before);
+      requestAnimationFrame(() => {
+        const current = scrollRef.current;
+        if (current) {
+          current.scrollTop =
+            current.scrollHeight - prevScrollHeight + prevScrollTop;
+        }
+      });
     } catch (err: unknown) {
       setSubmitError(
         err instanceof MessagesApiError
@@ -184,10 +229,10 @@ export function MessageBoardCard() {
   }, [clearAnimTimer]);
 
   const beginNameStep = useCallback(
-    (messageText: string) => {
+    (rawText: string, trimmedMessage: string) => {
       clearAnimTimer();
       setSubmitError(null);
-      setPendingMessage(messageText);
+      setPendingMessage(trimmedMessage);
 
       if (prefersReducedMotion()) {
         setInputValue("");
@@ -197,18 +242,23 @@ export function MessageBoardCard() {
         return;
       }
 
-      const totalRunes = countRunes(messageText);
-      const step = Math.max(1, Math.ceil(totalRunes / 18));
+      const totalRunes = countRunes(rawText);
+      const step = totalRunes > 60 ? Math.ceil(totalRunes / 45) : 1;
       let remaining = totalRunes;
       setPhase("deleting");
+      requestAnimationFrame(() => inputRef.current?.focus());
 
       animTimerRef.current = window.setInterval(() => {
         remaining = Math.max(0, remaining - step);
-        setInputValue(sliceRunes(messageText, remaining));
+        setInputValue(sliceRunes(rawText, remaining));
         if (remaining === 0) {
           clearAnimTimer();
-          startPromptTypewriter();
-          requestAnimationFrame(() => inputRef.current?.focus());
+          setPromptText("");
+          animTimeoutRef.current = window.setTimeout(() => {
+            animTimeoutRef.current = null;
+            startPromptTypewriter();
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }, DELETE_PAUSE_MS);
         }
       }, DELETE_TICK_MS);
     },
@@ -257,7 +307,8 @@ export function MessageBoardCard() {
         setPromptText("");
         setPhase("message");
         requestAnimationFrame(() => {
-          scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+          const el = scrollRef.current;
+          if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
           inputRef.current?.focus();
         });
       } catch (err: unknown) {
@@ -285,7 +336,7 @@ export function MessageBoardCard() {
         );
         return;
       }
-      beginNameStep(trimmed);
+      beginNameStep(inputValue, trimmed);
       return;
     }
 
@@ -368,23 +419,6 @@ export function MessageBoardCard() {
           </div>
         ) : (
           <>
-            {messages.map((m) => (
-              <div className="message-item" key={m.message_id}>
-                <div className="message-head">
-                  <span
-                    className="message-name"
-                    data-anonymous={m.name ? undefined : "true"}
-                  >
-                    {m.name ?? "Anonymous"}
-                  </span>
-                  <span className="message-time">
-                    {formatMessageTime(m.created_at, nowMs)}
-                  </span>
-                </div>
-                <p className="message-text">{m.message_body}</p>
-              </div>
-            ))}
-
             {nextBefore !== null && (
               <button
                 type="button"
@@ -403,6 +437,23 @@ export function MessageBoardCard() {
                 {loadingMore ? "Loading..." : "Load older"}
               </button>
             )}
+
+            {messages.map((m) => (
+              <div className="message-item" key={m.message_id}>
+                <div className="message-head">
+                  <span
+                    className="message-name"
+                    data-anonymous={m.name ? undefined : "true"}
+                  >
+                    {m.name ?? "Anonymous"}
+                  </span>
+                  <span className="message-time">
+                    {nowMs === null ? "" : formatMessageTime(m.created_at, nowMs)}
+                  </span>
+                </div>
+                <p className="message-text">{m.message_body}</p>
+              </div>
+            ))}
           </>
         )}
       </div>
@@ -411,7 +462,6 @@ export function MessageBoardCard() {
         {isNameStep && (
           <div className="mb-step-row" role="status" aria-live="polite">
             <span className="mb-step-hint">
-              <span className="mb-step-dot" aria-hidden="true" />
               <span className="mb-step-text">
                 {phase === "deleting"
                   ? "Name next..."
