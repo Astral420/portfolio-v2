@@ -3689,6 +3689,7 @@ a.bento-link:hover,
 }
 
 .about-section-title {
+  scroll-margin-top: 84px;
   font-size: var(--fs-label);
   font-weight: 600;
   letter-spacing: 0.08em;

@@ -9,6 +9,7 @@ import { ProjectMock } from "@/components/mocks";
 import { TechIcon, getBrandHex } from "@/components/tech-icon";
 import { HoverCard, SpecsHoverContent } from "@/components/hover-card";
 import { AboutContributionsStat } from "@/components/about-contributions-stat";
+import { AboutHashStat } from "@/components/about-stat-link";
 import {
   ABOUT_LINKS,
   ABOUT_PROFILE,
@@ -122,6 +123,15 @@ export default function AboutPage() {
                 label={stat.label}
                 detail={stat.detail}
                 fallbackValue={stat.value}
+              />
+            ) : stat.href.startsWith("#") ? (
+              <AboutHashStat
+                key={stat.label}
+                href={stat.href}
+                value={stat.value}
+                label={stat.label}
+                detail={stat.detail}
+                live={stat.live}
               />
             ) : (
               <Link key={stat.label} href={stat.href} className="about-stat-cell">

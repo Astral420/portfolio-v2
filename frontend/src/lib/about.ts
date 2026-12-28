@@ -139,10 +139,10 @@ export const ABOUT_STATS: AboutStat[] = [
     href: "/#chart",
   },
   {
-    value: "2026",
-    label: "Education",
-    detail: "B.S. IT · GWA 1.55",
-    href: "#about-experience",
+    value: "5+",
+    label: "Tech Stack",
+    detail: "Languages & Frameworks",
+    href: "#about-stack",
   },
 ];
 
