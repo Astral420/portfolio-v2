@@ -95,17 +95,17 @@
   --text-inverse: #ffffff;
   --text-name: rgb(96 165 250 / 0.85);
 
-  /* accent — as-is red */
-  --accent: #e85a5a;
-  --accent-strong: #ef7777;
-  --accent-deep: #a50f18;
-  --accent-soft: rgb(232 90 90 / 0.12);
-  --studio-light: #d0303a;
-  --studio-deep: #6a0910;
+  /* accent — coral orange */
+  --accent: #f97316;
+  --accent-strong: #fb923c;
+  --accent-deep: #c2410c;
+  --accent-soft: rgb(249 115 22 / 0.14);
+  --studio-light: #f97316;
+  --studio-deep: #7c2d12;
   --studio-gradient: radial-gradient(120% 90% at 50% 0%,
-      #d0303a 0%,
-      #a50f18 55%,
-      #6a0910 100%);
+      #f97316 0%,
+      #c2410c 55%,
+      #7c2d12 100%);
 
   /* strokes & edges — as-is */
   --stroke-edge: color-mix(in srgb, #1c1c1d, #b0aeac 12%);
@@ -118,19 +118,19 @@
   --popover-border: #2a2a2d;
   --popover-shadow: 0 3px 16px rgb(0 0 0 / 0.7);
 
-  /* chart — as-is */
+  /* chart — coral orange */
   --github-chart-background: #171718;
   --github-chart-inactive: #202021;
-  --github-chart-min-activity: #4a1216;
-  --github-chart-mid-activity: #983035;
-  --github-chart-max-activity: #e85a5a;
+  --github-chart-min-activity: #7c2d12;
+  --github-chart-mid-activity: #c2410c;
+  --github-chart-max-activity: #f97316;
   --github-chart-label: #d4d4d8;
 
   /* effects — as-is */
   --shadow-card: 0 4px 6px -1px rgb(0 0 0 / 0.26);
   --shadow-card-hover: 0 10px 15px -3px rgb(0 0 0 / 0.34);
   --shadow-panel: 0 3px 12px rgb(0 0 0 / 0.5);
-  --glow-art: rgb(232 90 90 / 0.3);
+  --glow-art: rgb(249 115 22 / 0.3);
   --scrim: rgb(0 0 0 / 0.5);
   --texture-opacity: 0.5;
 

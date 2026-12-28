@@ -4,9 +4,24 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { animate } from "framer-motion";
-import { Disc3, FolderOpen, Home, Moon, Sun, User } from "lucide-react";
+import { FolderOpen, Home, Moon, Sun, User } from "lucide-react";
+import { siSpotify } from "simple-icons";
 import { useNavigationMotion } from "@/components/motion-provider";
 import { NAV_BOUNCE_SPRING, NAV_SETTLED_EVENT } from "@/lib/motion";
+
+function SpotifyIcon({ className }: { className?: string; strokeWidth?: number }) {
+  return (
+    <svg
+      role="img"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d={siSpotify.path} />
+    </svg>
+  );
+}
 
 const THEME_EVENT = "theme-change";
 
@@ -51,8 +66,8 @@ export function NavPill({
       : Math.round(targetRect.width * fallbackRatio);
     const dx = originRect
       ? originRect.left +
-        originRect.width / 2 -
-        (targetRect.left + targetRect.width / 2)
+      originRect.width / 2 -
+      (targetRect.left + targetRect.width / 2)
       : 0;
 
     const controls = animate(
@@ -94,7 +109,7 @@ export function NavPill({
   const items = [
     { href: "/", label: "Home", icon: Home, exact: true },
     { href: "/about", label: "About", icon: User, exact: false },
-    { href: "/music", label: "Music", icon: Disc3, exact: false },
+    { href: "/music", label: "Spotify", icon: SpotifyIcon, exact: false },
     { href: "/projects", label: "Projects", icon: FolderOpen, exact: false },
   ];
 
