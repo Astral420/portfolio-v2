@@ -208,7 +208,7 @@ func (h *Handler) unsubscribeNowPlaying(ch chan []byte) {
 }
 
 func (h *Handler) pollNowPlaying(ctx context.Context) {
-	fetch := func() {
+	fetch := func() time.Duration {
 		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		np, err := h.client.NowPlaying(reqCtx)
 		cancel()
@@ -216,7 +216,7 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 			if errors.Is(err, ErrNotAuthorized) {
 				np = &NowPlaying{IsPlaying: false}
 			} else {
-				return
+				return retryDelay(err, nowPlayingPoll)
 			}
 		}
 
@@ -271,18 +271,17 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 		if fetchPreview {
 			go h.resolveNowPlayingPreview(previewCtx, trackCopy)
 		}
+		return nowPlayingPoll
 	}
 
-	fetch()
-
-	ticker := time.NewTicker(nowPlayingPoll)
-	defer ticker.Stop()
+	timer := time.NewTimer(fetch())
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			fetch()
+		case <-timer.C:
+			timer.Reset(fetch())
 		}
 	}
 }

@@ -42,3 +42,7 @@ CREATE TABLE IF NOT EXISTS spotify_auth (
     refresh_token TEXT NOT NULL,
     authorized_at INTEGER NOT NULL          -- seconds
 );
+
+CREATE INDEX IF NOT EXISTS idx_plays_track_played ON plays(track_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tracks_expires_at ON tracks(expires_at);
+CREATE INDEX IF NOT EXISTS idx_artists_missing_image ON artists(artist_id) WHERE image_url IS NULL;

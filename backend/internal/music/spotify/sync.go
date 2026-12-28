@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	syncInterval        = 5 * time.Minute
+	syncInterval        = 2 * time.Minute
 	previewCheckEvery   = 7 * 24 * time.Hour
 	previewFallbackTTL  = 15 * time.Minute
 	previewExpiryBuffer = 60 // seconds subtracted from Deezer's signed hdnea=exp
@@ -38,7 +38,7 @@ func StartSync(ctx context.Context, db *sql.DB, q *database.Queries, client *Cli
 	// Background preview worker: drains unfetched/expired preview URLs on
 	// startup and weekly, and backfills only unfetched (expires_at = 0) tracks
 	// when woken by Spotify sync so short-lived signed URLs aren't re-fetched
-	// every 5 minutes.
+	// every 2 minutes.
 	go func() {
 		runPreviews := func(onlyUnfetched bool) {
 			if err := refreshPreviews(ctx, db, q, previews, onlyUnfetched); err != nil {
@@ -64,28 +64,27 @@ func StartSync(ctx context.Context, db *sql.DB, q *database.Queries, client *Cli
 	}()
 
 	go func() {
-		runSync := func() {
+		runSync := func() time.Duration {
 			if err := SyncRecentlyPlayed(ctx, db, q, client); err != nil {
 				if errors.Is(err, ErrNotAuthorized) {
-					return
+					return syncInterval
 				}
 				logger.Warn("spotify sync failed", "err", err)
-				return
+				return retryDelay(err, syncInterval)
 			}
 			wakePreviews()
+			return syncInterval
 		}
 
-		runSync()
-
-		ticker := time.NewTicker(syncInterval)
-		defer ticker.Stop()
+		timer := time.NewTimer(runSync())
+		defer timer.Stop()
 
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
-				runSync()
+			case <-timer.C:
+				timer.Reset(runSync())
 			}
 		}
 	}()

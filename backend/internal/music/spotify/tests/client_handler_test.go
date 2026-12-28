@@ -467,3 +467,41 @@ func TestRefreshPreviewsDrainsBeyondBatchSizeAndStopsOnOutage(t *testing.T) {
 		t.Fatalf("drained %d tracks, want %d", okCalls, total)
 	}
 }
+
+func TestClientRateLimitError(t *testing.T) {
+	cases := []struct {
+		name       string
+		retryAfter string
+		want       time.Duration
+	}{
+		{name: "header seconds", retryAfter: "45", want: 45 * time.Second},
+		{name: "missing header defaults to 30s", retryAfter: "", want: 30 * time.Second},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := spotify.NewClient(staticToken("tok"), &http.Client{
+				Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					hdr := make(http.Header)
+					if tc.retryAfter != "" {
+						hdr.Set("Retry-After", tc.retryAfter)
+					}
+					return &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     hdr,
+						Body:       io.NopCloser(strings.NewReader("")),
+					}, nil
+				}),
+			})
+
+			_, err := client.RecentlyPlayed(context.Background(), 10)
+			var rl *spotify.RateLimitError
+			if !errors.As(err, &rl) {
+				t.Fatalf("err = %v, want *RateLimitError", err)
+			}
+			if rl.RetryAfter != tc.want {
+				t.Errorf("RetryAfter = %s, want %s", rl.RetryAfter, tc.want)
+			}
+		})
+	}
+}

@@ -3,14 +3,43 @@ package spotify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const apiBaseURL = "https://api.spotify.com/v1"
+const (
+	apiBaseURL            = "https://api.spotify.com/v1"
+	defaultRetryAfter     = 30 * time.Second
+)
+
+// RateLimitError is returned when Spotify responds with HTTP 429.
+type RateLimitError struct {
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string {
+	return fmt.Sprintf("spotify api rate limited; retry after %s", e.RetryAfter)
+}
+
+func parseRetryAfter(header string) time.Duration {
+	if secs, err := strconv.Atoi(strings.TrimSpace(header)); err == nil && secs > 0 {
+		return time.Duration(secs) * time.Second
+	}
+	return defaultRetryAfter
+}
+
+func retryDelay(err error, fallback time.Duration) time.Duration {
+	var rl *RateLimitError
+	if errors.As(err, &rl) {
+		return max(fallback, rl.RetryAfter)
+	}
+	return fallback
+}
 
 type TokenProvider interface {
 	Token(ctx context.Context) (string, error)
@@ -203,6 +232,9 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) (int, error)
 
 	if res.StatusCode == http.StatusNoContent {
 		return res.StatusCode, nil
+	}
+	if res.StatusCode == http.StatusTooManyRequests {
+		return res.StatusCode, &RateLimitError{RetryAfter: parseRetryAfter(res.Header.Get("Retry-After"))}
 	}
 	if res.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))

@@ -58,4 +58,12 @@ func TestOpenAppliesPragmasAndSchema(t *testing.T) {
 	if got.RefreshToken != "rt-123" || got.AuthorizedAt != 1700000000 {
 		t.Errorf("GetAuth = %+v, want rt-123 / 1700000000", got)
 	}
+
+	for _, idx := range []string{"idx_plays_track_played", "idx_tracks_expires_at", "idx_artists_missing_image"} {
+		var name string
+		err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?", idx).Scan(&name)
+		if err != nil {
+			t.Errorf("expected index %q to exist: %v", idx, err)
+		}
+	}
 }

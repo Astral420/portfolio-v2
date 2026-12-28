@@ -58,7 +58,7 @@ The Go backend does not currently bundle a Swagger UI / OpenAPI generator packag
   - Returns `404` if `trackID` is not in SQLite, `502` on Deezer error, `503` if preview provider is nil.
 
 ## Background Sync
-- **Spotify recently played + missing artist images:** runs on startup and every **5 minutes**, then wakes the preview worker (non-blocking) to backfill only unfetched tracks (`expires_at = 0`).
+- **Spotify recently played + missing artist images:** runs on startup and every **2 minutes**, then wakes the preview worker (non-blocking) to backfill only unfetched tracks (`expires_at = 0`). Both background sync and `now-playing` polling respect Spotify HTTP `429` `Retry-After` backoff (defaulting to `30s` if missing/invalid).
 - **Deezer preview URL worker:** runs in parallel on startup and every **7 days** (weekly) to drain tracks where `expires_at <= now` in batches of 100 (using Deezer's signed `hdnea=exp` minus 60s when found, 15m fallback if unsigned, and 24h retry when missing). Stops early if a batch makes zero progress during a Deezer outage. On-demand `/music/tracks/{trackID}/preview` and `now-playing` always refresh expired signed URLs immediately.
 
 ## Example: Trigger OAuth login
