@@ -133,7 +133,7 @@ export const ABOUT_STATS: AboutStat[] = [
     href: "/projects",
   },
   {
-    value: "1,247",
+    value: "—",
     label: "Contributions",
     detail: "Commits over the past year",
     href: "/#chart",

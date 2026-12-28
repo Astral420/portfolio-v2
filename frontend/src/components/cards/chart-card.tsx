@@ -4,10 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DizzyFaceIcon } from "@/components/dizzy-icon";
 import { useNavigationMotion } from "@/components/motion-provider";
+import {
+  fetchContributions,
+  GitHubApiError,
+  type ContributionCell,
+  type ContributionLevel,
+} from "@/lib/github-api";
 import { httpStatusLabel } from "@/lib/music-api";
 
 /**
- * GitHub-style contribution chart wired to the upcoming backend endpoint
+ * GitHub-style contribution chart wired to the backend proxy endpoint
  * (/api/github/contributions).
  *
  * Loading & error behavior:
@@ -22,10 +28,10 @@ import { httpStatusLabel } from "@/lib/music-api";
 const WEEKS = 20;
 const DAYS = 7;
 const TOTAL_CELLS = WEEKS * DAYS;
+const MS_PER_DAY = 86_400_000;
 const SCATTER_TICK_MS = 240;
 const MIN_LOADING_DISPLAY_MS = 2600;
 const RETRY_INTERVAL_SEC = 30;
-const GITHUB_ENDPOINT = "/api/github/contributions";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_NAMES = [
@@ -33,7 +39,7 @@ const MONTH_NAMES = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ] as const;
 
-type Level = 0 | 1 | 2 | 3;
+type Level = ContributionLevel;
 
 type CellData = {
   week: number;
@@ -43,28 +49,11 @@ type CellData = {
   dateLabel: string;
 };
 
-type ContributionResponse = {
-  total?: number;
-  total_label?: string;
-  cells?: {
-    date?: string;
-    count?: number;
-    level?: number;
-  }[];
-};
-
 type ChartErrorState = {
   status: number | null;
   label: string;
   message: string;
 };
-
-function clampLevel(raw: number): Level {
-  if (raw >= 3) return 3;
-  if (raw === 2) return 2;
-  if (raw === 1) return 1;
-  return 0;
-}
 
 function buildEmptyGrid(): CellData[] {
   const out: CellData[] = [];
@@ -84,35 +73,65 @@ function formatDateLabel(isoDate: string): string {
   return `${DAY_NAMES[parsed.getUTCDay()]}, ${MONTH_NAMES[parsed.getUTCMonth()]} ${parsed.getUTCDate()}, ${parsed.getUTCFullYear()}`;
 }
 
-function normalizeCells(payload: ContributionResponse): CellData[] {
-  const raw = Array.isArray(payload.cells) ? payload.cells : [];
-  if (raw.length === 0) return EMPTY_CELLS;
+function parseUtcDate(isoDate: string): number | null {
+  if (!isoDate) return null;
+  const parsed = Date.parse(`${isoDate.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(parsed) ? null : parsed;
+}
 
-  const trimmed = raw.slice(-TOTAL_CELLS);
-  const pad = Math.max(0, TOTAL_CELLS - trimmed.length);
+function normalizeCells(rawCells: ContributionCell[]): CellData[] {
+  if (rawCells.length === 0) return EMPTY_CELLS;
+
+  const byDate = new Map<string, ContributionCell>();
+  let latestMs: number | null = null;
+
+  for (const item of rawCells) {
+    const key = item.date.slice(0, 10);
+    const ms = parseUtcDate(key);
+    if (ms === null) continue;
+    byDate.set(key, item);
+    if (latestMs === null || ms > latestMs) latestMs = ms;
+  }
+
+  // Fallback to positional alignment if dates are missing or invalid.
+  if (latestMs === null) {
+    const trimmed = rawCells.slice(-TOTAL_CELLS);
+    const pad = Math.max(0, TOTAL_CELLS - trimmed.length);
+    const out: CellData[] = [];
+
+    for (let i = 0; i < TOTAL_CELLS; i++) {
+      const week = Math.floor(i / DAYS);
+      const day = i % DAYS;
+      const item = i >= pad ? trimmed[i - pad] : undefined;
+      out.push({
+        week,
+        day,
+        level: item ? item.level : 0,
+        count: item ? item.count : 0,
+        dateLabel: item?.date ? formatDateLabel(item.date) : "",
+      });
+    }
+    return out;
+  }
+
+  // Align columns to Sun..Sat weeks ending with the week of the latest date.
+  const latestDate = new Date(latestMs);
+  const startOfLatestWeekMs = latestMs - latestDate.getUTCDay() * MS_PER_DAY;
+  const gridStartMs = startOfLatestWeekMs - (WEEKS - 1) * DAYS * MS_PER_DAY;
+
   const out: CellData[] = [];
-
   for (let i = 0; i < TOTAL_CELLS; i++) {
     const week = Math.floor(i / DAYS);
     const day = i % DAYS;
-    const item = i >= pad ? trimmed[i - pad] : undefined;
-    const count = typeof item?.count === "number" ? Math.max(0, Math.round(item.count)) : 0;
-    const level =
-      typeof item?.level === "number"
-        ? clampLevel(item.level)
-        : count === 0
-          ? 0
-          : count < 3
-            ? 1
-            : count < 7
-              ? 2
-              : 3;
+    const cellDate = new Date(gridStartMs + i * MS_PER_DAY);
+    const iso = cellDate.toISOString().slice(0, 10);
+    const item = byDate.get(iso);
     out.push({
       week,
       day,
-      level,
-      count,
-      dateLabel: item?.date ? formatDateLabel(item.date) : "",
+      level: item ? item.level : 0,
+      count: item ? item.count : 0,
+      dateLabel: item ? formatDateLabel(iso) : "",
     });
   }
   return out;
@@ -199,7 +218,7 @@ export function ChartCard({
   const isLoading = status === "loading";
   const isError = status === "error";
 
-  // Attempt to load contribution data from the placeholder endpoint (/api/github/contributions).
+  // Load contribution data from the backend proxy endpoint (/api/github/contributions).
   useEffect(() => {
     if (forcedStatus !== undefined) return;
 
@@ -219,31 +238,12 @@ export function ChartCard({
       }, wait);
     };
 
-    fetch(GITHUB_ENDPOINT, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          finishAfterDwell(() => {
-            setLoadError({
-              status: res.status,
-              label: httpStatusLabel(res.status, res.statusText),
-              message: "Could not retrieve GitHub contributions.",
-            });
-            setFetchStatus("error");
-          });
-          return;
-        }
-        const data = (await res.json()) as ContributionResponse;
+    fetchContributions(controller.signal)
+      .then((data) => {
         finishAfterDwell(() => {
-          setCells(normalizeCells(data));
-          setTotalLabel(
-            data.total_label ||
-              (typeof data.total === "number"
-                ? `${data.total.toLocaleString()} contributions this year`
-                : "")
-          );
+          setCells(normalizeCells(data.cells));
+          const noun = data.total === 1 ? "contribution" : "contributions";
+          setTotalLabel(`${data.total.toLocaleString()} ${noun} this year`);
           setLoadError(null);
           setFetchStatus("ready");
         });
@@ -252,11 +252,19 @@ export function ChartCard({
         if (controller.signal.aborted) return;
         if (err instanceof Error && err.name === "AbortError") return;
         finishAfterDwell(() => {
-          setLoadError({
-            status: null,
-            label: "Connection Lost",
-            message: "Could not retrieve GitHub contributions.",
-          });
+          if (err instanceof GitHubApiError) {
+            setLoadError({
+              status: err.status,
+              label: err.statusLabel,
+              message: err.message,
+            });
+          } else {
+            setLoadError({
+              status: null,
+              label: "Connection Lost",
+              message: "Could not retrieve GitHub contributions.",
+            });
+          }
           setFetchStatus("error");
         });
       });
@@ -387,7 +395,11 @@ export function ChartCard({
                       ? `${summary} on ${c.dateLabel}`
                       : summary
                 }
-                onPointerEnter={isLoading ? undefined : (e) => showCell(e.currentTarget, c)}
+                onPointerEnter={
+                  isLoading || !c.dateLabel
+                    ? undefined
+                    : (e) => showCell(e.currentTarget, c)
+                }
               />
             );
           })}

@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: >
     HTTP and SSE API for the portfolio backend (health, message board stubs,
-    Spotify OAuth + library endpoints, and Deezer preview caching).
+    Spotify OAuth + library endpoints, Deezer preview caching, and GitHub
+    contributions).
 servers:
   - url: http://127.0.0.1:8080
     description: Local development server
@@ -203,6 +204,43 @@ paths:
         "503":
           description: Preview provider not configured
 
+  /contributions:
+    get:
+      tags: [GitHub]
+      summary: Get cached GitHub contribution calendar
+      description: >
+        Proxies GitHub's GraphQL API and returns a normalized contribution
+        calendar. Responses are cached in memory for 10 minutes with a
+        sync.RWMutex and singleflight.Group so concurrent refreshes coalesce
+        into one upstream call. On upstream failure (such as a 5xx from
+        GitHub), the last cached snapshot is returned if available.
+      responses:
+        "200":
+          description: Contribution calendar payload (fresh or stale fallback)
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=600, stale-while-revalidate=3600
+              description: >
+                Uses max-age=600 on fresh responses and max-age=60 when serving
+                a stale snapshot after an upstream failure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Contributions"
+        "502":
+          description: Failed to fetch contributions with no cached snapshot available
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    example: failed to fetch github contributions
+
 components:
   securitySchemes:
     AdminSecret:
@@ -329,3 +367,34 @@ components:
           type: integer
           format: int64
           description: Unix timestamp in seconds
+
+    ContributionCell:
+      type: object
+      required: [date, count, level]
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2026-01-01"
+        count:
+          type: integer
+          minimum: 0
+          example: 2
+        level:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: Mapped intensity (NONE=0, FIRST_QUARTILE=1, SECOND_QUARTILE=2, THIRD/FOURTH_QUARTILE=3)
+
+    Contributions:
+      type: object
+      required: [total, cells]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          example: 42
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContributionCell"

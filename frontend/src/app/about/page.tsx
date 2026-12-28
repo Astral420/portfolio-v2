@@ -8,6 +8,7 @@ import { NavPill } from "@/components/nav-pill";
 import { ProjectMock } from "@/components/mocks";
 import { TechIcon, getBrandHex } from "@/components/tech-icon";
 import { HoverCard, SpecsHoverContent } from "@/components/hover-card";
+import { AboutContributionsStat } from "@/components/about-contributions-stat";
 import {
   ABOUT_LINKS,
   ABOUT_PROFILE,
@@ -113,18 +114,28 @@ export default function AboutPage() {
       {/* Divided 3-column stats bar */}
       <section className="about-container" aria-label="Snapshot stats">
         <div className="about-stats rise-in">
-          {ABOUT_STATS.map((stat) => (
-            <Link key={stat.label} href={stat.href} className="about-stat-cell">
-              <span className="about-stat-value">
-                {stat.value}
-                <ArrowUpRight strokeWidth={2.2} aria-hidden="true" />
-              </span>
-              <span className="about-stat-label">
-                {stat.live && <span className="about-live-dot" aria-hidden="true" />}
-                {stat.detail ?? stat.label}
-              </span>
-            </Link>
-          ))}
+          {ABOUT_STATS.map((stat) =>
+            stat.label === "Contributions" ? (
+              <AboutContributionsStat
+                key={stat.label}
+                href={stat.href}
+                label={stat.label}
+                detail={stat.detail}
+                fallbackValue={stat.value}
+              />
+            ) : (
+              <Link key={stat.label} href={stat.href} className="about-stat-cell">
+                <span className="about-stat-value">
+                  {stat.value}
+                  <ArrowUpRight strokeWidth={2.2} aria-hidden="true" />
+                </span>
+                <span className="about-stat-label">
+                  {stat.live && <span className="about-live-dot" aria-hidden="true" />}
+                  {stat.detail ?? stat.label}
+                </span>
+              </Link>
+            )
+          )}
         </div>
       </section>
 

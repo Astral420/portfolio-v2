@@ -13,6 +13,7 @@ import (
 
 	"github.com/Astral420/portfolio-v2/internal/config"
 	"github.com/Astral420/portfolio-v2/internal/database"
+	"github.com/Astral420/portfolio-v2/internal/github"
 	"github.com/Astral420/portfolio-v2/internal/messageboard"
 	"github.com/Astral420/portfolio-v2/internal/music/deezer"
 	"github.com/Astral420/portfolio-v2/internal/music/spotify"
@@ -74,6 +75,7 @@ func main() {
 
 	spotifyClient := spotify.NewClient(spotifyAuth, nil)
 	deezerClient := deezer.NewClient(nil)
+	gitHubClient := github.NewClient(nil, cfg.GitHubToken, cfg.GitHubUsername)
 
 	spotify.StartSync(appCtx, db, queries, spotifyClient, deezerClient, logger)
 
@@ -84,6 +86,7 @@ func main() {
 		spotifyAuth:   spotifyAuth,
 		spotifyClient: spotifyClient,
 		deezerClient:  deezerClient,
+		gitHubClient:  gitHubClient,
 		logger:        logger,
 	}
 
@@ -128,7 +131,7 @@ func loadRefreshToken(queries *database.Queries, logger *slog.Logger) string {
 func (s *Server) routes() http.Handler {
 	messageHandler := messageboard.NewHandler(s.db)
 	musicHandler := spotify.NewHandler(s.queries, s.spotifyAuth, s.spotifyClient, s.deezerClient, s.cfg.MusicLoginSecret)
-
+	gitHubHandler := github.NewHandler(s.gitHubClient, s.logger)
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
@@ -145,6 +148,7 @@ func (s *Server) routes() http.Handler {
 		r.Get("/health", s.healthCheck)
 		r.Route("/messages", messageHandler.MessageRouter)
 		r.Route("/music", musicHandler.MusicRouter)
+		r.Route("/contributions", gitHubHandler.GitHubRouter)
 	})
 
 	return r
@@ -162,5 +166,6 @@ type Server struct {
 	spotifyAuth   *spotify.Auth
 	spotifyClient *spotify.Client
 	deezerClient  *deezer.Client
+	gitHubClient  *github.Client
 	logger        *slog.Logger
 }

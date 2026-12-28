@@ -17,6 +17,8 @@ type Config struct {
 	SpotifyRedirectURI  string
 	SpotifyScopes       []string
 	MusicLoginSecret    string
+	GitHubToken         string
+	GitHubUsername      string
 }
 
 func DefaultConfig() Config {
@@ -28,6 +30,7 @@ func DefaultConfig() Config {
 		DBPath:             "data/portfolio.db",
 		SpotifyRedirectURI: "http://127.0.0.1:8080/music/callback",
 		SpotifyScopes:      []string{"user-read-recently-played", "user-read-currently-playing"},
+		GitHubUsername:     "Astral420",
 	}
 }
 
@@ -40,6 +43,8 @@ func Load() Config {
 	cfg.SpotifyClientSecret = os.Getenv("SPOTIFY_CLIENT_SECRET")
 	cfg.SpotifyRedirectURI = envOr("SPOTIFY_REDIRECT_URI", cfg.SpotifyRedirectURI)
 	cfg.MusicLoginSecret = strings.TrimSpace(os.Getenv("MUSIC_LOGIN_SECRET"))
+	cfg.GitHubToken = strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+	cfg.GitHubUsername = envOr("GITHUB_USERNAME", cfg.GitHubUsername)
 
 	if raw := strings.TrimSpace(os.Getenv("SPOTIFY_SCOPES")); raw != "" {
 		cfg.SpotifyScopes = strings.Fields(raw)
