@@ -1711,6 +1711,11 @@ a.bento-link:hover,
   color: var(--text-name);
 }
 
+.message-name[data-anonymous="true"] {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 .message-time {
   font-size: var(--fs-sub-label);
   color: var(--text-faint);
@@ -1725,6 +1730,177 @@ a.bento-link:hover,
   overflow-wrap: anywhere;
 }
 
+.mb-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 96px;
+  text-align: center;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  padding: 16px 12px;
+}
+
+.mb-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px var(--surface-border);
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+  animation: mb-pulse 1.4s ease-in-out infinite;
+}
+
+.mb-skeleton-line {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+@keyframes mb-pulse {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.45; }
+}
+
+.mb-load-more {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sub-label);
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--surface-border);
+  transition:
+    color 0.15s var(--ease-out),
+    border-color 0.15s var(--ease-out),
+    background 0.15s var(--ease-out);
+}
+
+.mb-load-more:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--surface-border-hover);
+}
+
+.mb-load-more:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mb-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mb-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px;
+  font-size: var(--fs-sub-label);
+  color: var(--text-muted);
+  animation: mb-step-in 0.2s var(--ease-out);
+}
+
+@keyframes mb-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mb-step-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mb-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: none;
+}
+
+.mb-step-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-step-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.mb-step-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.mb-step-count[data-over="true"] {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+[data-color-scheme="dark"] .mb-step-count[data-over="true"] {
+  color: #f87171;
+}
+
+.mb-step-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  transition: color 0.15s var(--ease-out);
+}
+
+.mb-step-edit:hover {
+  color: var(--text-primary);
+}
+
+.mb-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: var(--fs-sub-label);
+  color: #b91c1c;
+}
+
+[data-color-scheme="dark"] .mb-error {
+  color: #fca5a5;
+}
+
+.mb-error-dismiss {
+  color: var(--text-muted);
+  font-size: var(--fs-sub-label);
+}
+
+.mb-error-dismiss:hover {
+  color: var(--text-primary);
+}
+
 .message-input {
   display: flex;
   align-items: center;
@@ -1734,13 +1910,42 @@ a.bento-link:hover,
   padding: 6px 6px 6px 16px;
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--surface-border-hover) 54%, transparent);
-  transition: box-shadow 0.15s var(--ease-out);
+  transition:
+    box-shadow 0.15s var(--ease-out),
+    padding-left 0.18s var(--ease-out);
+}
+
+.message-input[data-name-step="true"] {
+  padding-left: 12px;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent);
 }
 
 .message-input:focus-within {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent),
     var(--shadow-card);
+}
+
+.mb-name-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  flex: none;
+}
+
+[data-color-scheme="dark"] .mb-name-icon {
+  color: var(--accent);
+}
+
+.mb-name-icon svg {
+  width: 12px;
+  height: 12px;
 }
 
 .message-input input {
@@ -1756,6 +1961,14 @@ a.bento-link:hover,
 
 .message-input input::placeholder {
   color: var(--text-faint);
+}
+
+.message-input[data-name-step="true"] input::placeholder {
+  color: var(--text-muted);
+}
+
+.message-input[data-phase="deleting"] input {
+  color: var(--text-muted);
 }
 
 .send-button {
