@@ -66,3 +66,15 @@ export const HOME_COLLAGE_STEP = 0.055;
 
 /** Event fired when the nav bar settles after a Framer Motion transition. */
 export const NAV_SETTLED_EVENT = "nav-pill-settled";
+
+/**
+ * Freezing shiver motion played on the Home GitHub chart card when
+ * navigating to `/#chart` from the About page.
+ */
+export const CHART_SHIVER_DELAY = HOME_COLLAGE_STEP * 5 + HOME_COLLAGE_DURATION;
+export const CHART_SHIVER_DURATION = 0.62;
+export const CHART_SHIVER_KEYFRAMES = {
+  x: [0, -3.5, 3.5, -4, 4, -3, 3, -2.5, 2.5, -1.5, 1.5, -0.75, 0.75, 0],
+  y: [0, 0.5, -0.5, 0.5, -0.5, 0.4, -0.4, 0.3, -0.3, 0, 0, 0, 0, 0],
+  rotate: [0, -0.4, 0.4, -0.45, 0.45, -0.3, 0.3, -0.2, 0.2, -0.1, 0.1, 0, 0, 0],
+};

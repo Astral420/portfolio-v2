@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { animate } from "framer-motion";
 import { DizzyFaceIcon } from "@/components/dizzy-icon";
 import { useNavigationMotion } from "@/components/motion-provider";
+import {
+  CHART_SHIVER_DELAY,
+  CHART_SHIVER_DURATION,
+  CHART_SHIVER_KEYFRAMES,
+} from "@/lib/motion";
 import {
   fetchContributions,
   GitHubApiError,
@@ -202,7 +208,8 @@ export function ChartCard({
   errorMessage,
   totalLabel: forcedTotalLabel,
 }: ChartCardProps = {}) {
-  const { animationsEnabled } = useNavigationMotion();
+  const { animationsEnabled, chartHighlightPending, clearChartHighlight } =
+    useNavigationMotion();
   const [hovered, setHovered] = useState<ActiveTooltip | null>(null);
   const [fetchStatus, setFetchStatus] = useState<"loading" | "ready" | "error">("loading");
   const [cells, setCells] = useState<CellData[]>(EMPTY_CELLS);
@@ -212,6 +219,7 @@ export function ChartCard({
   const [scatterLevels, setScatterLevels] = useState<Level[]>(() =>
     new Array(TOTAL_CELLS).fill(0)
   );
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   const status = forcedStatus ?? fetchStatus;
@@ -302,6 +310,37 @@ export function ChartCard({
     };
   }, [isLoading, animationsEnabled]);
 
+  // Play a brief freezing-shiver animation when arriving from /about -> /#chart.
+  useEffect(() => {
+    if (!chartHighlightPending) return;
+    if (!animationsEnabled) {
+      clearChartHighlight();
+      return;
+    }
+
+    const el = cardRef.current;
+    if (!el) return;
+
+    const controls = animate(el, CHART_SHIVER_KEYFRAMES, {
+      duration: CHART_SHIVER_DURATION,
+      delay: CHART_SHIVER_DELAY,
+      ease: "linear",
+    });
+
+    let cancelled = false;
+    controls.finished.then(() => {
+      if (cancelled) return;
+      el.style.transform = "";
+      clearChartHighlight();
+    });
+
+    return () => {
+      cancelled = true;
+      controls.stop();
+      el.style.transform = "";
+    };
+  }, [chartHighlightPending, animationsEnabled, clearChartHighlight]);
+
   const showCell = useCallback((el: HTMLElement, cell: CellData) => {
     const rect = el.getBoundingClientRect();
     const estWidth = 172;
@@ -325,6 +364,7 @@ export function ChartCard({
 
   return (
     <div
+      ref={cardRef}
       className="bento-card rise-in flex flex-col gap-2 shrink-0"
       id="chart"
       data-chart-status={status}

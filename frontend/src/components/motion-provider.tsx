@@ -39,6 +39,10 @@ type NavigationMotionContextValue = {
   transitionId: number;
   /** Rect of the visible .nav-pill captured immediately before the last navigation. */
   consumeOriginRect: () => NavRectSnapshot | null;
+  /** True when the user clicked a `/#chart` link (e.g. from About) to highlight the chart. */
+  chartHighlightPending: boolean;
+  /** Clears the pending chart highlight after the shiver completes or is skipped. */
+  clearChartHighlight: () => void;
 };
 
 const NavigationMotionContext = createContext<NavigationMotionContextValue>({
@@ -48,6 +52,8 @@ const NavigationMotionContext = createContext<NavigationMotionContextValue>({
   transitionKind: "none",
   transitionId: 0,
   consumeOriginRect: () => null,
+  chartHighlightPending: false,
+  clearChartHighlight: () => {},
 });
 
 function subscribeDesktop(callback: () => void) {
@@ -92,6 +98,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   const animationsEnabled = MOTION_ENABLED && isDesktop && !prefersReducedMotion;
 
   const originRectRef = useRef<NavRectSnapshot | null>(null);
+  const [chartHighlightPending, setChartHighlightPending] = useState(false);
   const [navState, setNavState] = useState<{
     current: string;
     previous: string | null;
@@ -108,6 +115,9 @@ export function MotionProvider({ children }: { children: ReactNode }) {
       kind: getNavTransitionKind(navState.current, pathname),
       id: navState.id + 1,
     });
+    if (pathname !== "/" && chartHighlightPending) {
+      setChartHighlightPending(false);
+    }
   }
 
   // Capture the visible nav pill rect whenever the user clicks any internal link
@@ -130,6 +140,12 @@ export function MotionProvider({ children }: { children: ReactNode }) {
       if (rect) {
         originRectRef.current = rect;
       }
+
+      if (href === "/#chart") {
+        setChartHighlightPending(true);
+      } else {
+        setChartHighlightPending(false);
+      }
     };
 
     document.addEventListener("click", onClick, true);
@@ -142,6 +158,10 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     return rect;
   }, []);
 
+  const clearChartHighlight = useCallback(() => {
+    setChartHighlightPending(false);
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <NavigationMotionContext.Provider
@@ -152,6 +172,8 @@ export function MotionProvider({ children }: { children: ReactNode }) {
           transitionKind: navState.kind,
           transitionId: navState.id,
           consumeOriginRect,
+          chartHighlightPending,
+          clearChartHighlight,
         }}
       >
         {children}
