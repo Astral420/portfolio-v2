@@ -3,7 +3,7 @@ info:
   title: Portfolio v2 Backend API
   version: 0.1.0
   description: >
-    HTTP and SSE API for the portfolio backend (health, message board stubs,
+    HTTP and SSE API for the portfolio backend (health, message board,
     Spotify OAuth + library endpoints, Deezer preview caching, and GitHub
     contributions).
 servers:
@@ -27,22 +27,101 @@ paths:
   /messages:
     get:
       tags: [Messages]
-      summary: List messages (stub)
+      summary: List messages ordered newest first
+      description: >
+        Returns messages ordered by message_id descending with cursor
+        pagination. Fetches limit + 1 rows to compute next_before without an
+        extra COUNT query.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: before
+          in: query
+          required: false
+          description: Return messages with message_id strictly less than this cursor
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
       responses:
         "200":
-          description: JSON array of messages
+          description: Paginated messages ordered newest first
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: string
+                $ref: "#/components/schemas/MessageListResponse"
+        "400":
+          description: Invalid before cursor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Database query error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       tags: [Messages]
-      summary: Create message (stub)
+      summary: Create a message
+      description: >
+        Enforces a 4096-byte request body cap and strict JSON decoding (no
+        unknown fields or trailing data). Trims whitespace on name and
+        message_body; omitted, null, or whitespace-only name values are stored
+        as NULL. Broadcasts the created message to connected SSE subscribers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMessageRequest"
       responses:
         "201":
           description: Message created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          description: Invalid JSON, missing/empty message_body, or rune length limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Request body exceeds 4096 bytes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Database write error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /messages/stream:
+    get:
+      tags: [Messages]
+      summary: Stream newly created messages via SSE
+      description: >
+        Server-Sent Events stream mounted outside middleware.Timeout. Sends an
+        initial `: connected` comment, emits `event: message` with a JSON
+        Message payload for each new post, and sends `: keepalive` comments
+        every 25 seconds.
+      responses:
+        "200":
+          description: SSE stream opened
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                : connected
+
+                event: message
+                data: {"message_id":42,"name":"Alice","message_body":"Hello world","created_at":"2026-12-29 01:30:00"}
 
   /music/login:
     get:
@@ -253,13 +332,74 @@ components:
       name: limit
       in: query
       required: false
-      description: Number of items to return (clamped to 1..100). Defaults to 24 for /recent and 20 for /albums and /artists.
+      description: Number of items to return (clamped to 1..100). Defaults to 24 for /music/recent and 20 for /messages, /music/albums, and /music/artists.
       schema:
         type: integer
         minimum: 1
         maximum: 100
 
   schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Message:
+      type: object
+      required: [message_id, name, message_body, created_at]
+      properties:
+        message_id:
+          type: integer
+          format: int64
+          example: 42
+        name:
+          type: [string, "null"]
+          maxLength: 30
+          description: Trimmed sender name, or null when anonymous
+          example: Alice
+        message_body:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: Hello world
+        created_at:
+          type: string
+          description: SQLite UTC datetime string (YYYY-MM-DD HH:MM:SS)
+          example: "2026-12-29 01:30:00"
+
+    MessageListResponse:
+      type: object
+      required: [messages, next_before]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        next_before:
+          type: [integer, "null"]
+          format: int64
+          description: Cursor to pass as `before` for the next older page, or null when no more messages exist
+          example: 42
+
+    CreateMessageRequest:
+      type: object
+      required: [message_body]
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          maxLength: 30
+          description: Optional sender name (trimmed; empty or whitespace-only becomes null)
+          example: Alice
+        message_body:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required message text (trimmed; counted in Unicode characters)
+          example: Hello world
+
     NowPlaying:
       type: object
       required: [is_playing]

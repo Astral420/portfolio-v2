@@ -1,13 +1,10 @@
-# Backend API & Music Sync
+# Music API
 
-## Status of OpenAPI / Swagger
-The Go backend does not currently bundle a Swagger UI / OpenAPI generator package (such as `swaggo` or `huma`). A standalone spec lives at [`docs/openapi.yaml`](./openapi.yaml) so you can view, validate, or import it directly into Swagger Editor, Postman, Bruno, Redoc, or VS Code OpenAPI extensions with zero added dependencies.
+Standalone OpenAPI spec lives at [`docs/openapi.yaml`](./openapi.yaml). General backend conventions and other endpoints are in [`docs/api.md`](./api.md).
 
 ## Environment Variables
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `ADDR` | `:8080` | HTTP listen address |
-| `DATABASE_PATH` | `data/portfolio.db` | SQLite path (WAL mode, embedded schema applied on open) |
 | `SPOTIFY_CLIENT_ID` | *(empty)* | Spotify Developer Dashboard client ID |
 | `SPOTIFY_CLIENT_SECRET` | *(empty)* | Spotify Developer Dashboard client secret |
 | `SPOTIFY_REDIRECT_URI` | `http://127.0.0.1:8080/music/callback` | Must match Spotify Dashboard exactly |
@@ -16,14 +13,7 @@ The Go backend does not currently bundle a Swagger UI / OpenAPI generator packag
 
 ## Endpoints
 
-### System
-- **`GET /health`** — Returns `200 ok` (`text/plain`).
-
-### Messages *(stubbed)*
-- **`GET /messages`** — Returns `200 []` (`application/json`).
-- **`POST /messages`** — Returns `201 Created`.
-
-### Music — Auth
+### Auth
 - **`GET /music/login`**
   - Requires header `X-Admin-Secret: <MUSIC_LOGIN_SECRET>` (`403` if missing, wrong, or unset).
   - Returns `503` if Spotify OAuth credentials aren't configured.
@@ -32,7 +22,7 @@ The Go backend does not currently bundle a Swagger UI / OpenAPI generator packag
   - Clears `spotify_oauth_state`, validates `state` with constant-time comparison, exchanges `code` for tokens, and stores `refresh_token` server-side in SQLite (`spotify_auth` row `id = 1`).
   - Returns `200 spotify authorized`, `400` on invalid state / denied / missing code, or `502` on token exchange error.
 
-### Music — Now Playing (SSE)
+### Now Playing (SSE)
 - **`GET /music/now-playing`**
   - Mounted outside `middleware.Timeout` and clears the per-request write deadline.
   - Streams `text/event-stream`:
@@ -45,7 +35,7 @@ The Go backend does not currently bundle a Swagger UI / OpenAPI generator packag
   - A single shared broadcaster polls Spotify every 10s **only while at least one client is connected**, and pushes updates when the payload changes.
   - On a track change, metadata is pushed immediately. If the track has a fresh cached `preview_url` in SQLite it is included right away; otherwise Deezer is queried asynchronously (using the track's ISRC first), persisted to SQLite if the track already exists, and broadcast in a follow-up `now-playing` event. In-flight lookups are canceled if the song skips or the last SSE client disconnects.
 
-### Music — Cached Library & Previews
+### Cached Library & Previews
 - **`GET /music/recent?limit=24`** (`limit` clamped `1..100`)
   - Returns recently played tracks from SQLite: `[{ played_at, track_id, name, artist_name, spotify_url, image_url }]`.
 - **`GET /music/albums?limit=20`** (`limit` clamped `1..100`)
