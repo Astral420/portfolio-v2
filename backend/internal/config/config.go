@@ -19,6 +19,7 @@ type Config struct {
 	MusicLoginSecret    string
 	GitHubToken         string
 	GitHubUsername      string
+	CORSAllowedOrigins  []string
 }
 
 func DefaultConfig() Config {
@@ -31,6 +32,7 @@ func DefaultConfig() Config {
 		SpotifyRedirectURI: "http://127.0.0.1:8080/music/callback",
 		SpotifyScopes:      []string{"user-read-recently-played", "user-read-currently-playing"},
 		GitHubUsername:     "Astral420",
+		CORSAllowedOrigins: []string{"http://localhost:3000"},
 	}
 }
 
@@ -50,7 +52,21 @@ func Load() Config {
 		cfg.SpotifyScopes = strings.Fields(raw)
 	}
 
+	if origins := splitCSV(os.Getenv("CORS_ALLOWED_ORIGINS")); len(origins) > 0 {
+		cfg.CORSAllowedOrigins = origins
+	}
+
 	return cfg
+}
+
+func splitCSV(raw string) []string {
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func envOr(key, fallback string) string {

@@ -19,6 +19,7 @@ import (
 	"github.com/Astral420/portfolio-v2/internal/music/spotify"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
 	"github.com/joho/godotenv"
 )
 
@@ -138,6 +139,12 @@ func (s *Server) routes() http.Handler {
 	r.Use(middleware.ClientIPFromRemoteAddr)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins: s.cfg.CORSAllowedOrigins,
+		AllowedMethods: []string{"GET", "POST", "OPTIONS"},
+		AllowedHeaders: []string{"Accept", "Content-Type", "X-Admin-Secret"},
+		MaxAge:         300,
+	}))
 
 	// Long-lived SSE streams mounted outside middleware.Timeout.
 	r.Get("/music/now-playing", musicHandler.NowPlayingSSE)
