@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS plays (
 
 CREATE TABLE IF NOT EXISTS messages (
     message_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL CHECK (length(name) <= 30),
+    name TEXT CHECK (length(name) <= 30),
     message_body TEXT NOT NULL CHECK (length(message_body) <= 255),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

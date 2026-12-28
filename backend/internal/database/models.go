@@ -25,7 +25,7 @@ type Artist struct {
 
 type Message struct {
 	MessageID   int64
-	Name        string
+	Name        sql.NullString
 	MessageBody string
 	CreatedAt   string
 }

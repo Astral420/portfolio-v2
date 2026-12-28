@@ -10,18 +10,26 @@ import (
 	"database/sql"
 )
 
-const createMessage = `-- name: CreateMessage :exec
+const createMessage = `-- name: CreateMessage :one
 INSERT INTO messages (name, message_body) VALUES (?, ?)
+RETURNING message_id, name, message_body, created_at
 `
 
 type CreateMessageParams struct {
-	Name        string
+	Name        sql.NullString
 	MessageBody string
 }
 
-func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) error {
-	_, err := q.db.ExecContext(ctx, createMessage, arg.Name, arg.MessageBody)
-	return err
+func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error) {
+	row := q.db.QueryRowContext(ctx, createMessage, arg.Name, arg.MessageBody)
+	var i Message
+	err := row.Scan(
+		&i.MessageID,
+		&i.Name,
+		&i.MessageBody,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getAuth = `-- name: GetAuth :one
@@ -104,6 +112,43 @@ SELECT message_id, name, message_body, created_at FROM messages ORDER BY message
 
 func (q *Queries) ListMessages(ctx context.Context, limit int64) ([]Message, error) {
 	rows, err := q.db.QueryContext(ctx, listMessages, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Message
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.Name,
+			&i.MessageBody,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessagesBefore = `-- name: ListMessagesBefore :many
+SELECT message_id, name, message_body, created_at FROM messages WHERE message_id < ? ORDER BY message_id DESC LIMIT ?
+`
+
+type ListMessagesBeforeParams struct {
+	MessageID int64
+	Limit     int64
+}
+
+func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBeforeParams) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listMessagesBefore, arg.MessageID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -69,11 +69,15 @@ SELECT * FROM tracks WHERE track_id = ?;
 -- name: SetPreview :exec
 UPDATE tracks SET preview_url = ?, expires_at = ? WHERE track_id = ?;
 
--- name: CreateMessage :exec
-INSERT INTO messages (name, message_body) VALUES (?, ?);
+-- name: CreateMessage :one
+INSERT INTO messages (name, message_body) VALUES (?, ?)
+RETURNING *;
 
 -- name: ListMessages :many
 SELECT * FROM messages ORDER BY message_id DESC LIMIT ?;
+
+-- name: ListMessagesBefore :many
+SELECT * FROM messages WHERE message_id < ? ORDER BY message_id DESC LIMIT ?;
 
 -- name: GetAuth :one
 SELECT * FROM spotify_auth WHERE id = 1;

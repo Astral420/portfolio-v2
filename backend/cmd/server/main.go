@@ -139,8 +139,9 @@ func (s *Server) routes() http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	// Long-lived SSE stream mounted outside middleware.Timeout.
+	// Long-lived SSE streams mounted outside middleware.Timeout.
 	r.Get("/music/now-playing", musicHandler.NowPlayingSSE)
+	r.Get("/messages/stream", messageHandler.StreamMessages)
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(60 * time.Second))
