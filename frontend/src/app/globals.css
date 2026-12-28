@@ -1505,8 +1505,8 @@ a.bento-link:hover,
   opacity: 0;
   transform: scale(0.68);
   transition:
-    transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
-    opacity 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 0.42s var(--ease-out),
+    opacity 0.32s var(--ease-out);
 }
 
 .np-fan-art {
@@ -1548,6 +1548,9 @@ a.bento-link:hover,
 .np-card:focus-visible .np-fan {
   opacity: 1;
   transform: translate(var(--fx), var(--fy)) rotate(var(--fr)) scale(0.68);
+  transition:
+    transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.4s var(--ease-out);
 }
 
 .np-info {
@@ -4212,4 +4215,21 @@ a.bento-link:hover,
     animation: none;
     transition: none;
   }
+}
+
+/* Circular theme reveal (mirrors imabi.org's 0.5s ease circle toggle) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-theme-transition="to-light"]::view-transition-old(root),
+html[data-theme-transition="to-dark"]::view-transition-new(root) {
+  z-index: 1;
+}
+
+html[data-theme-transition="to-light"]::view-transition-new(root),
+html[data-theme-transition="to-dark"]::view-transition-old(root) {
+  z-index: 2;
 }

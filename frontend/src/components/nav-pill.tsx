@@ -95,15 +95,59 @@ export function NavPill({
     };
   }, [animationsEnabled, transitionKind, transitionId, consumeOriginRect]);
 
-  const toggle = () => {
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
     const next = scheme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.colorScheme = next;
-    try {
-      localStorage.setItem("theme", next);
-    } catch {
-      /* private mode */
+    const apply = () => {
+      document.documentElement.dataset.colorScheme = next;
+      try {
+        localStorage.setItem("theme", next);
+      } catch {
+        /* private mode */
+      }
+      window.dispatchEvent(new Event(THEME_EVENT));
+    };
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!document.startViewTransition || reducedMotion) {
+      apply();
+      return;
     }
-    window.dispatchEvent(new Event(THEME_EVENT));
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+    const toLight = next === "light";
+
+    document.documentElement.dataset.themeTransition = toLight ? "to-light" : "to-dark";
+
+    const transition = document.startViewTransition(apply);
+    transition.ready
+      .then(() => {
+        const clipPath = [
+          `circle(0px at ${x}px ${y}px)`,
+          `circle(${endRadius}px at ${x}px ${y}px)`,
+        ];
+        document.documentElement.animate(
+          { clipPath: toLight ? clipPath : clipPath.reverse() },
+          {
+            duration: 500,
+            easing: "ease",
+            fill: "forwards",
+            pseudoElement: toLight
+              ? "::view-transition-new(root)"
+              : "::view-transition-old(root)",
+          }
+        );
+      })
+      .catch(() => {});
+
+    transition.finished.finally(() => {
+      delete document.documentElement.dataset.themeTransition;
+    });
   };
 
   const items = [
