@@ -9,8 +9,8 @@ import {
   useDevState,
   writeDevState,
   type CustomMusicKind,
-} from "@/lib/dev-store";
-import { projects } from "@/lib/projects";
+} from "@/lib/state/dev-store";
+import { projects } from "@/lib/data/projects";
 
 export function DevDebugTool() {
   const [open, setOpen] = useState(false);

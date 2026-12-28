@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { fetchContributions } from "@/lib/github-api";
+import { fetchContributions } from "@/lib/api/github-api";
 
 type AboutContributionsStatProps = {
   href: string;

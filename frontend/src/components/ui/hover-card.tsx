@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import type { HardwareSpec } from "@/lib/about";
+import type { HardwareSpec } from "@/lib/data/about";
 
 const VIEWPORT_MARGIN = 8;
 const OFFSET = 8;

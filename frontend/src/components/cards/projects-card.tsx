@@ -11,16 +11,16 @@ import {
 } from "react";
 import { animate } from "framer-motion";
 import { ArrowUpRight, FolderOpen } from "lucide-react";
-import { SectionLabel } from "@/components/section-label";
-import { ProjectMock } from "@/components/mocks";
-import { MAX_FEATURED_PROJECTS, getFeaturedProjects } from "@/lib/projects";
-import { useDevState } from "@/lib/dev-store";
-import { useNavigationMotion } from "@/components/motion-provider";
+import { SectionLabel } from "@/components/ui/section-label";
+import { ProjectMock } from "@/components/projects/mocks";
+import { MAX_FEATURED_PROJECTS, getFeaturedProjects } from "@/lib/data/projects";
+import { useDevState } from "@/lib/state/dev-store";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   HOME_COLLAGE_DURATION,
   HOME_COLLAGE_EASE,
   HOME_COLLAGE_STEP,
-} from "@/lib/motion";
+} from "@/lib/utils/motion";
 
 const MAX_TILT = 6;
 

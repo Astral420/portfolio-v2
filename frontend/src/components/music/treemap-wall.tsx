@@ -37,24 +37,26 @@ import {
 } from "lucide-react";
 import { squarify, type TileRect } from "@/components/music/treemap";
 import { ArtistArt, CoverArt } from "@/components/music/covers";
-import { DizzyFaceIcon } from "@/components/dizzy-icon";
-import { useNavigationMotion } from "@/components/motion-provider";
+import { DizzyFaceIcon } from "@/components/ui/dizzy-icon";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   MusicApiError,
   fetchRecentAlbums,
   fetchRecentArtists,
   fetchRecentTracks,
   fetchTrackPreview,
-  formatRelativeTime,
   isValidImageUrl,
   type RecentAlbum,
   type RecentArtist,
   type RecentTrack,
-} from "@/lib/music-api";
-import { usePreviewAudio } from "@/lib/use-preview-audio";
-import type { Album, Artist } from "@/lib/music";
-import { useDevState } from "@/lib/dev-store";
-import { NAV_SETTLED_EVENT } from "@/lib/motion";
+} from "@/lib/api/music-api";
+import { isAbortError } from "@/lib/api/http";
+import { formatRelativeTime } from "@/lib/utils/time";
+import { useAutoRetry } from "@/lib/hooks/use-auto-retry";
+import { usePreviewAudio } from "@/lib/hooks/use-preview-audio";
+import type { Album, Artist } from "@/lib/data/music";
+import { useDevState } from "@/lib/state/dev-store";
+import { NAV_SETTLED_EVENT } from "@/lib/utils/motion";
 
 type Mode = "artists" | "tracks" | "albums";
 
@@ -68,8 +70,6 @@ const MIN_COLLAGE_ITEMS = 10;
 const MAX_TILT = 10;
 /** Dwell time required on a Recently Played tile before blur + preview request fires. */
 const PREVIEW_INTENT_MS = 450;
-/** Auto-retry interval when the music backend cannot be reached. */
-const RETRY_INTERVAL_SEC = 30;
 
 type LoadErrorState = {
   status: number | null;
@@ -230,7 +230,7 @@ export function TreemapWall() {
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         setLoadError(toLoadError(err));
       })
       .finally(() => {
@@ -240,14 +240,11 @@ export function TreemapWall() {
   }, [retryAttempt]);
 
   // Automatically retry silently every 30 seconds after a failed attempt.
-  useEffect(() => {
-    if (!loadError || loading) return;
-    const retry = window.setTimeout(() => {
-      setLoading(true);
-      setRetryAttempt((n) => n + 1);
-    }, RETRY_INTERVAL_SEC * 1000);
-    return () => window.clearTimeout(retry);
-  }, [loadError, loading]);
+  const triggerRetry = useCallback(() => {
+    setLoading(true);
+    setRetryAttempt((n) => n + 1);
+  }, []);
+  useAutoRetry(Boolean(loadError) && !loading, triggerRetry);
 
   // Measure the wall, the floating top nav bar, and the floating bottom dock.
   useEffect(() => {
@@ -621,7 +618,7 @@ export function TreemapWall() {
         }
         await audio.play(url);
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         if (focusedKeyRef.current === node.key) {
           audio.setStatus("error");
         }
@@ -742,7 +739,7 @@ export function TreemapWall() {
       }
       await audio.play(url);
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (isAbortError(err)) return;
       audio.setStatus("error");
     } finally {
       if (modalPreviewAbortRef.current === controller) {

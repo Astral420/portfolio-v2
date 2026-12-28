@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CalendarDays } from "lucide-react";
-import { NavPill } from "@/components/nav-pill";
-import { ProjectMock } from "@/components/mocks";
-import { projects } from "@/lib/projects";
+import { NavPill } from "@/components/layout/nav-pill";
+import { ProjectMock } from "@/components/projects/mocks";
+import { projects } from "@/lib/data/projects";
 
 export const metadata: Metadata = {
   title: "My Projects - Roger Dy",

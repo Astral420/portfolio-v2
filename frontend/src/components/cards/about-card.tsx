@@ -1,6 +1,6 @@
 import { MapPin, Sparkles, Star } from "lucide-react";
-import { SectionLabel, SubLabel } from "@/components/section-label";
-import { ASCII_ART } from "@/components/ascii-art";
+import { SectionLabel, SubLabel } from "@/components/ui/section-label";
+import { ASCII_ART } from "@/components/ui/ascii-art";
 
 const FACTS = [
   "Backend-focused developer",

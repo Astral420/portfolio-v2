@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { proxyMusicJson } from "@/lib/music-proxy";
+import { proxyMusicJson } from "@/lib/server/music-proxy";
 
 export async function GET(
   request: NextRequest,

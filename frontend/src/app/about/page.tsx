@@ -4,12 +4,12 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ArrowRight, ArrowUpRight, FileText, FolderOpen, Mail } from "lucide-react";
 import { siGithub } from "simple-icons";
-import { NavPill } from "@/components/nav-pill";
-import { ProjectMock } from "@/components/mocks";
-import { TechIcon, getBrandHex } from "@/components/tech-icon";
-import { HoverCard, SpecsHoverContent } from "@/components/hover-card";
-import { AboutContributionsStat } from "@/components/about-contributions-stat";
-import { AboutHashStat } from "@/components/about-stat-link";
+import { NavPill } from "@/components/layout/nav-pill";
+import { ProjectMock } from "@/components/projects/mocks";
+import { TechIcon, getBrandHex } from "@/components/ui/tech-icon";
+import { HoverCard, SpecsHoverContent } from "@/components/ui/hover-card";
+import { AboutContributionsStat } from "@/components/about/about-contributions-stat";
+import { AboutHashStat } from "@/components/about/about-stat-link";
 import {
   ABOUT_LINKS,
   ABOUT_PROFILE,
@@ -19,8 +19,8 @@ import {
   TECH_STACK,
   type AboutLink,
   type StackItem,
-} from "@/lib/about";
-import { projects } from "@/lib/projects";
+} from "@/lib/data/about";
+import { projects } from "@/lib/data/projects";
 
 export const metadata: Metadata = {
   title: `About - ${ABOUT_PROFILE.name}`,

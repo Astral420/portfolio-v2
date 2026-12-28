@@ -1,4 +1,4 @@
-import type { IllustrationDiagramName } from "@/components/diagrams";
+import type { IllustrationDiagramName } from "@/components/projects/diagrams";
 
 export type SectionTableCell = string | { value: string; highlight?: boolean };
 

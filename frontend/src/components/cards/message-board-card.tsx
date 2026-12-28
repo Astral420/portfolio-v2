@@ -15,7 +15,7 @@ import {
   SendHorizontal,
   User,
 } from "lucide-react";
-import { SectionLabel } from "@/components/section-label";
+import { SectionLabel } from "@/components/ui/section-label";
 import {
   countRunes,
   DEFAULT_MESSAGES_LIMIT,
@@ -28,7 +28,8 @@ import {
   postMessage,
   sliceRunes,
   type BoardMessage,
-} from "@/lib/messages-api";
+} from "@/lib/api/messages-api";
+import { isAbortError } from "@/lib/api/http";
 
 type ComposerPhase = "message" | "deleting" | "typing-prompt" | "name";
 
@@ -128,7 +129,7 @@ export function MessageBoardCard() {
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         setLoadError(
           err instanceof MessagesApiError
             ? err.message

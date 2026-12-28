@@ -30,6 +30,7 @@ import {
   siGit,
   siGithub,
   siGithubactions,
+  siGo,
   siGooglecloud,
   siHtml5,
   siJavascript,
@@ -54,7 +55,7 @@ import {
   siVercel,
   type SimpleIcon,
 } from "simple-icons";
-import type { TechIconKey } from "@/lib/about";
+import type { TechIconKey } from "@/lib/data/about";
 
 /* Only compact, recognizable icon marks (no wide wordmarks). */
 const SIMPLE_ICON_MAP: Partial<Record<TechIconKey, SimpleIcon>> = {
@@ -64,6 +65,7 @@ const SIMPLE_ICON_MAP: Partial<Record<TechIconKey, SimpleIcon>> = {
   python: siPython,
   php: siPhp,
   cplusplus: siCplusplus,
+  go: siGo,
   html5: siHtml5,
   css: siCss,
   nextjs: siNextdotjs,

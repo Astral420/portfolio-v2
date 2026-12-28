@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Camera } from "lucide-react";
-import { SectionLabel } from "@/components/section-label";
+import { SectionLabel } from "@/components/ui/section-label";
 
 /**
  * Portrait photo card placed at the top-left of the center collage

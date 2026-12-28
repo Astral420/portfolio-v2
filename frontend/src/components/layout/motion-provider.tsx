@@ -17,7 +17,7 @@ import {
   MOTION_ENABLED,
   getNavTransitionKind,
   type NavTransitionKind,
-} from "@/lib/motion";
+} from "@/lib/utils/motion";
 
 export type NavRectSnapshot = {
   width: number;

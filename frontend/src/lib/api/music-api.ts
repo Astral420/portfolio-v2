@@ -4,6 +4,8 @@
  * /api/music/* so there are no cross-origin issues with the Go backend.
  */
 
+import { ApiError, fetchJson } from "@/lib/api/http";
+
 export type NowPlayingPayload = {
   is_playing: boolean;
   track_id?: string;
@@ -51,57 +53,25 @@ export type TrackPreview = {
   expires_at: number;
 };
 
-const HTTP_STATUS_LABELS: Record<number, string> = {
-  400: "Bad Request",
-  401: "Unauthorized",
-  403: "Forbidden",
-  404: "Not Found",
-  408: "Request Timeout",
-  429: "Too Many Requests",
-  500: "Internal Server Error",
-  502: "Bad Gateway",
-  503: "Service Unavailable",
-  504: "Gateway Timeout",
-};
-
-export function httpStatusLabel(status: number | null, fallback?: string): string {
-  if (status && HTTP_STATUS_LABELS[status]) {
-    return HTTP_STATUS_LABELS[status];
-  }
-  if (fallback && fallback.trim()) return fallback.trim();
-  if (status && status >= 500) return "Server Error";
-  if (status && status >= 400) return "Request Error";
-  return "Connection Lost";
-}
-
-export class MusicApiError extends Error {
-  readonly status: number | null;
-  readonly statusLabel: string;
-
+export class MusicApiError extends ApiError {
   constructor(status: number | null, statusText?: string, message?: string) {
-    const label = httpStatusLabel(status, statusText);
-    super(message || (status ? `HTTP ${status} ${label}` : label));
-    this.name = "MusicApiError";
-    this.status = status;
-    this.statusLabel = label;
+    super(status, statusText, message, "MusicApiError");
   }
 }
 
 async function fetchMusicJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, { signal, cache: "no-store" });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw err;
-    }
-    throw new MusicApiError(null, "Connection Lost", "Could not reach the music backend.");
-  }
-
-  if (!res.ok) {
-    throw new MusicApiError(res.status, res.statusText);
-  }
-  return (await res.json()) as T;
+  return fetchJson<T>(url, {
+    signal,
+    cache: "no-store",
+    makeError: (status, statusText) =>
+      status === null
+        ? new MusicApiError(
+            null,
+            "Connection Lost",
+            "Could not reach the music backend."
+          )
+        : new MusicApiError(status, statusText),
+  });
 }
 
 type CachedPreview = {
@@ -189,25 +159,6 @@ export async function fetchTrackPreview(
 
   previewCache.set(trackId, { url, expiresAt });
   return url;
-}
-
-export function formatRelativeTime(unixSeconds: number, nowMs = Date.now()): string {
-  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return "";
-  const diffSec = Math.max(0, Math.floor(nowMs / 1000 - unixSeconds));
-
-  if (diffSec < 60) return "Just now";
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days}d ago`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.floor(days / 365)}y ago`;
 }
 
 export function isValidImageUrl(url: string | null | undefined): url is string {

@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { ProjectHeroDiagram, hasHeroDiagram } from "@/components/diagrams";
+import { ProjectHeroDiagram, hasHeroDiagram } from "@/components/projects/diagrams";
 
 /**
  * Real project screenshots from portfolio-v1 mapped by slug, rendered via next/image

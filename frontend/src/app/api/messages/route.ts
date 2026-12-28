@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/backend-proxy";
+import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/server/backend-proxy";
 
 function getMessagesBaseUrl(): string {
   return getBackendApiBaseUrl("MESSAGES_API_BASE_URL");

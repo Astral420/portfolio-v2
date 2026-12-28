@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { NavPill } from "@/components/nav-pill";
+import { NavPill } from "@/components/layout/nav-pill";
 import { TreemapWall } from "@/components/music/treemap-wall";
 
 export const metadata: Metadata = {

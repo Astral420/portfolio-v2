@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/backend-proxy";
+import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/server/backend-proxy";
 
 export async function GET(request: NextRequest) {
   return proxyBackendJson("/contributions", {

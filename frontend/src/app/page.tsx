@@ -1,5 +1,5 @@
-import { NavPill } from "@/components/nav-pill";
-import { HomeCollageItem, HomeShell } from "@/components/home-collage-item";
+import { NavPill } from "@/components/layout/nav-pill";
+import { HomeCollageItem, HomeShell } from "@/components/layout/home-collage-item";
 import { AboutCard } from "@/components/cards/about-card";
 import { StuffCard } from "@/components/cards/stuff-card";
 import { PhotoCard } from "@/components/cards/photo-card";

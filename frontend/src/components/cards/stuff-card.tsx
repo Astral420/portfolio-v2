@@ -1,13 +1,13 @@
 import { Cpu, HardDrive, Laptop, Wrench, type LucideIcon } from "lucide-react";
-import { SectionLabel, SubLabel } from "@/components/section-label";
-import { TechIcon } from "@/components/tech-icon";
-import { HoverCard, SpecsHoverContent } from "@/components/hover-card";
+import { SectionLabel, SubLabel } from "@/components/ui/section-label";
+import { TechIcon } from "@/components/ui/tech-icon";
+import { HoverCard, SpecsHoverContent } from "@/components/ui/hover-card";
 import {
   HARDWARE_ITEMS,
   SOFTWARE_ITEMS,
   STUFF_TECHSTACK,
   type SetupItem,
-} from "@/lib/about";
+} from "@/lib/data/about";
 
 const GROUPS: { title: string; icon: LucideIcon; items: SetupItem[] }[] = [
   { title: "Techstack", icon: Cpu, items: STUFF_TECHSTACK },

@@ -7,7 +7,7 @@
  * Palettes come from the album data so the ten geometry templates can render
  * twenty-five distinct records.
  */
-import { albumById, type Album, type Artist, type CoverPalette } from "@/lib/music";
+import { albumById, type Album, type Artist, type CoverPalette } from "@/lib/data/music";
 
 type P = { id: string; p: CoverPalette };
 

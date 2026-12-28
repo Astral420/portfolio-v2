@@ -3,20 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { animate } from "framer-motion";
-import { DizzyFaceIcon } from "@/components/dizzy-icon";
-import { useNavigationMotion } from "@/components/motion-provider";
+import { DizzyFaceIcon } from "@/components/ui/dizzy-icon";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   CHART_SHIVER_DELAY,
   CHART_SHIVER_DURATION,
   CHART_SHIVER_KEYFRAMES,
-} from "@/lib/motion";
+} from "@/lib/utils/motion";
 import {
   fetchContributions,
   GitHubApiError,
   type ContributionCell,
   type ContributionLevel,
-} from "@/lib/github-api";
-import { httpStatusLabel } from "@/lib/music-api";
+} from "@/lib/api/github-api";
+import { httpStatusLabel, isAbortError } from "@/lib/api/http";
+import { useAutoRetry } from "@/lib/hooks/use-auto-retry";
 
 /**
  * GitHub-style contribution chart wired to the backend proxy endpoint
@@ -37,7 +38,6 @@ const TOTAL_CELLS = WEEKS * DAYS;
 const MS_PER_DAY = 86_400_000;
 const SCATTER_TICK_MS = 240;
 const MIN_LOADING_DISPLAY_MS = 2600;
-const RETRY_INTERVAL_SEC = 30;
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_NAMES = [
@@ -258,7 +258,7 @@ export function ChartCard({
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         finishAfterDwell(() => {
           if (err instanceof GitHubApiError) {
             setLoadError({
@@ -284,14 +284,11 @@ export function ChartCard({
   }, [forcedStatus, retryAttempt]);
 
   // Auto-retry silently every 30 seconds after a failed fetch.
-  useEffect(() => {
-    if (forcedStatus !== undefined || fetchStatus !== "error") return;
-    const retry = window.setTimeout(() => {
-      setFetchStatus("loading");
-      setRetryAttempt((n) => n + 1);
-    }, RETRY_INTERVAL_SEC * 1000);
-    return () => window.clearTimeout(retry);
-  }, [forcedStatus, fetchStatus]);
+  const triggerRetry = useCallback(() => {
+    setFetchStatus("loading");
+    setRetryAttempt((n) => n + 1);
+  }, []);
+  useAutoRetry(forcedStatus === undefined && fetchStatus === "error", triggerRetry);
 
   // Randomized scatter across the active grid while loading (desktop, motion allowed).
   useEffect(() => {

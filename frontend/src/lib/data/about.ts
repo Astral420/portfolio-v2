@@ -59,6 +59,7 @@ export type TechIconKey =
   | "python"
   | "php"
   | "cplusplus"
+  | "go"
   | "sql"
   | "html5"
   | "css"
@@ -224,6 +225,7 @@ export const TECH_STACK: StackItem[] = [
   { label: "PHP", category: "Languages", iconKey: "php", brandColor: "#777BB4" },
   { label: "Dart", category: "Languages", iconKey: "dart", brandColor: "#0175C2" },
   { label: "C++", category: "Languages", iconKey: "cplusplus", brandColor: "#00599C" },
+  { label: "Go", category: "Languages", iconKey: "go", brandColor: "#00ADD8" },
   { label: "SQL", category: "Languages", iconKey: "sql", brandColor: "#4B9CD3" },
 
   // Frontend & Mobile

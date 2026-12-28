@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import type { Album, Artist, CoverPalette } from "@/lib/music";
+import type { Album, Artist, CoverPalette } from "@/lib/data/music";
 
 export type CustomMusicKind = "track" | "artist" | "album";
 

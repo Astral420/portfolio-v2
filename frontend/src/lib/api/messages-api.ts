@@ -5,6 +5,9 @@
  * /api/messages so there are no cross-origin issues with the Go backend.
  */
 
+import { ApiError, fetchJson } from "@/lib/api/http";
+import { formatRelativeTimeMs } from "@/lib/utils/time";
+
 export const MESSAGES_ENDPOINT = "/api/messages";
 export const MESSAGES_STREAM_ENDPOINT = "/api/messages/stream";
 export const DEFAULT_MESSAGES_LIMIT = 20;
@@ -28,13 +31,9 @@ export type CreateMessageRequest = {
   message_body: string;
 };
 
-export class MessagesApiError extends Error {
-  readonly status: number | null;
-
+export class MessagesApiError extends ApiError {
   constructor(status: number | null, message: string) {
-    super(message);
-    this.name = "MessagesApiError";
-    this.status = status;
+    super(status, undefined, message, "MessagesApiError");
   }
 }
 
@@ -69,25 +68,21 @@ export async function fetchMessages(options?: {
     params.set("before", String(options.before));
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${MESSAGES_ENDPOINT}?${params.toString()}`, {
+  const data = await fetchJson<Partial<MessageListResponse>>(
+    `${MESSAGES_ENDPOINT}?${params.toString()}`,
+    {
       signal: options?.signal,
       cache: "no-store",
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw err;
+      makeError: async (status, _statusText, res) =>
+        new MessagesApiError(
+          status,
+          res
+            ? await readErrorMessage(res, "Failed to load messages.")
+            : "Could not reach the message board."
+        ),
     }
-    throw new MessagesApiError(null, "Could not reach the message board.");
-  }
+  );
 
-  if (!res.ok) {
-    const msg = await readErrorMessage(res, "Failed to load messages.");
-    throw new MessagesApiError(res.status, msg);
-  }
-
-  const data = (await res.json()) as Partial<MessageListResponse>;
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     next_before:
@@ -106,28 +101,20 @@ export async function postMessage(
     body.name = payload.name;
   }
 
-  let res: Response;
-  try {
-    res = await fetch(MESSAGES_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-      cache: "no-store",
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw err;
-    }
-    throw new MessagesApiError(null, "Could not reach the message board.");
-  }
-
-  if (!res.ok) {
-    const msg = await readErrorMessage(res, "Failed to send message.");
-    throw new MessagesApiError(res.status, msg);
-  }
-
-  return (await res.json()) as BoardMessage;
+  return fetchJson<BoardMessage>(MESSAGES_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+    cache: "no-store",
+    makeError: async (status, _statusText, res) =>
+      new MessagesApiError(
+        status,
+        res
+          ? await readErrorMessage(res, "Failed to send message.")
+          : "Could not reach the message board."
+      ),
+  });
 }
 
 /**
@@ -147,17 +134,10 @@ export function parseMessageTimestamp(createdAt: string): number | null {
 export function formatMessageTime(createdAt: string, nowMs = Date.now()): string {
   const ms = parseMessageTimestamp(createdAt);
   if (ms === null) return "";
-  const mins = Math.max(0, Math.floor((nowMs - ms) / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 5) return `${weeks}w ago`;
-  return new Date(ms).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
+  return formatRelativeTimeMs(ms, {
+    nowMs,
+    justNowLabel: "just now",
+    useYesterday: false,
+    olderFormat: "shortDate",
   });
 }

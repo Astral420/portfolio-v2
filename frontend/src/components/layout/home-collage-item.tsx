@@ -2,12 +2,12 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { animate } from "framer-motion";
-import { useNavigationMotion } from "@/components/motion-provider";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   HOME_COLLAGE_DURATION,
   HOME_COLLAGE_EASE,
   HOME_COLLAGE_STEP,
-} from "@/lib/motion";
+} from "@/lib/utils/motion";
 
 /**
  * Sets `data-home-motion="active"` on `<main className="home-shell">` when

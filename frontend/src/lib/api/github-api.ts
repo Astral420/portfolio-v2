@@ -5,7 +5,7 @@
  * /api/github/contributions.
  */
 
-import { httpStatusLabel } from "@/lib/music-api";
+import { ApiError, fetchJson } from "@/lib/api/http";
 
 export const GITHUB_CONTRIBUTIONS_ENDPOINT = "/api/github/contributions";
 
@@ -22,16 +22,9 @@ export type ContributionsPayload = {
   cells: ContributionCell[];
 };
 
-export class GitHubApiError extends Error {
-  readonly status: number | null;
-  readonly statusLabel: string;
-
+export class GitHubApiError extends ApiError {
   constructor(status: number | null, statusText?: string, message?: string) {
-    const label = httpStatusLabel(status, statusText);
-    super(message || (status ? `HTTP ${status} ${label}` : label));
-    this.name = "GitHubApiError";
-    this.status = status;
-    this.statusLabel = label;
+    super(status, statusText, message, "GitHubApiError");
   }
 }
 
@@ -80,28 +73,14 @@ function normalizePayload(raw: unknown): ContributionsPayload {
 export async function fetchContributions(
   signal?: AbortSignal
 ): Promise<ContributionsPayload> {
-  let res: Response;
-  try {
-    res = await fetch(GITHUB_CONTRIBUTIONS_ENDPOINT, { signal });
-  } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw err;
-    }
-    throw new GitHubApiError(
-      null,
-      "Connection Lost",
-      "Could not retrieve GitHub contributions."
-    );
-  }
-
-  if (!res.ok) {
-    throw new GitHubApiError(
-      res.status,
-      res.statusText,
-      "Could not retrieve GitHub contributions."
-    );
-  }
-
-  const raw = (await res.json()) as unknown;
+  const raw = await fetchJson<unknown>(GITHUB_CONTRIBUTIONS_ENDPOINT, {
+    signal,
+    makeError: (status, statusText) =>
+      new GitHubApiError(
+        status,
+        status === null ? "Connection Lost" : statusText,
+        "Could not retrieve GitHub contributions."
+      ),
+  });
   return normalizePayload(raw);
 }

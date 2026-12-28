@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, CalendarDays, ChevronDown, FolderGit2 } from "lucide-react";
-import { NavPill } from "@/components/nav-pill";
-import { CaseToc } from "@/components/case-toc";
+import { NavPill } from "@/components/layout/nav-pill";
+import { CaseToc } from "@/components/projects/case-toc";
 import {
   IllustrationDiagram,
   ProjectDiagram,
   ProjectHeroDiagram,
   hasHeroDiagram,
   hasProjectDiagram,
-} from "@/components/diagrams";
-import { ProjectMock } from "@/components/mocks";
-import { getProject, projects, tocFor } from "@/lib/projects";
+} from "@/components/projects/diagrams";
+import { ProjectMock } from "@/components/projects/mocks";
+import { getProject, projects, tocFor } from "@/lib/data/projects";
 
 export const instant = false;
 

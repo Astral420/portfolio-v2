@@ -1,4 +1,4 @@
-import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/backend-proxy";
+import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/server/backend-proxy";
 
 export function getMusicApiBaseUrl(): string {
   return getBackendApiBaseUrl("MUSIC_API_BASE_URL");

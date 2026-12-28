@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Figtree } from "next/font/google";
-import { DevDebugTool } from "@/components/dev-debug-tool";
-import { MotionProvider } from "@/components/motion-provider";
+import { DevDebugTool } from "@/components/dev/dev-debug-tool";
+import { MotionProvider } from "@/components/layout/motion-provider";
 import "./globals.css";
 
 const figtree = Figtree({

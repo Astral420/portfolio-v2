@@ -6,8 +6,8 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { animate } from "framer-motion";
 import { FolderOpen, Home, Moon, Sun, User } from "lucide-react";
 import { siSpotify } from "simple-icons";
-import { useNavigationMotion } from "@/components/motion-provider";
-import { NAV_BOUNCE_SPRING, NAV_SETTLED_EVENT } from "@/lib/motion";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
+import { NAV_BOUNCE_SPRING, NAV_SETTLED_EVENT } from "@/lib/utils/motion";
 
 function SpotifyIcon({ className }: { className?: string; strokeWidth?: number }) {
   return (

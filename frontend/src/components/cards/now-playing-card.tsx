@@ -10,21 +10,22 @@ import {
 } from "react";
 import { Disc3, Music, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
-import { SectionLabel } from "@/components/section-label";
+import { SectionLabel } from "@/components/ui/section-label";
 import { CoverArt } from "@/components/music/covers";
 import { AudioEqBars } from "@/components/music/audio-eq";
-import { useNavigationMotion } from "@/components/motion-provider";
+import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   fetchRecentTracks,
   fetchTrackPreview,
-  formatRelativeTime,
   isValidImageUrl,
   type NowPlayingPayload,
   type RecentTrack,
-} from "@/lib/music-api";
-import { usePreviewAudio } from "@/lib/use-preview-audio";
-import type { Album } from "@/lib/music";
-import { useDevState } from "@/lib/dev-store";
+} from "@/lib/api/music-api";
+import { isAbortError } from "@/lib/api/http";
+import { formatRelativeTime } from "@/lib/utils/time";
+import { usePreviewAudio } from "@/lib/hooks/use-preview-audio";
+import type { Album } from "@/lib/data/music";
+import { useDevState } from "@/lib/state/dev-store";
 
 const HOVER_PREVIEW_DELAY_MS = 220;
 
@@ -230,7 +231,7 @@ export function NowPlayingCard() {
         }
         await audio.play(url);
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") return;
+        if (isAbortError(err)) return;
         if (hoveredRef.current && activeTrackIdRef.current === track.id) {
           audio.setStatus("error");
         }

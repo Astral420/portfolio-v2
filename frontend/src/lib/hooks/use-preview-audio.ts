@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { isAbortError } from "@/lib/api/http";
 
 export type PreviewStatus =
   | "idle"
@@ -212,7 +213,7 @@ export function usePreviewAudio() {
         return true;
       } catch (err) {
         if (sharedOwnerId !== ownerId) return false;
-        if (err instanceof DOMException && err.name === "AbortError") {
+        if (isAbortError(err)) {
           return false;
         }
         if (err instanceof DOMException && err.name === "NotAllowedError") {
