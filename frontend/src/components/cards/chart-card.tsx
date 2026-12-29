@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { animate } from "framer-motion";
+import { siGithub } from "simple-icons";
 import { DizzyFaceIcon } from "@/components/ui/dizzy-icon";
 import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
@@ -24,8 +25,12 @@ import { useAutoRetry } from "@/lib/hooks/use-auto-retry";
  * (/api/github/contributions).
  *
  * Loading & error behavior:
- *   - While fetching, desktop (reduced motion off) runs a randomized scatter
- *     animation across the active 20x7 grid cells (zero diagonal stripes).
+ *   - Delays showing the loading animation by 150ms so fast/cached fetches
+ *     render immediately without flicker.
+ *   - Once visible, keeps the scatter animation for at least 400ms so
+ *     medium fetches feel smooth, then stops immediately when data resolves.
+ *   - On desktop (reduced motion off), runs a randomized scatter animation
+ *     across the active 20x7 grid cells (zero diagonal stripes).
  *   - Mobile and reduced-motion users see a clean static grid while loading.
  *   - If the endpoint cannot be reached or returns an error, displays the
  *     shared DizzyFaceIcon + highlighted HTTP status and auto-retries every 30s.
@@ -37,7 +42,8 @@ const DAYS = 7;
 const TOTAL_CELLS = WEEKS * DAYS;
 const MS_PER_DAY = 86_400_000;
 const SCATTER_TICK_MS = 240;
-const MIN_LOADING_DISPLAY_MS = 2600;
+const LOADING_SHOW_DELAY_MS = 150;
+const MIN_LOADING_VISIBLE_MS = 400;
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTH_NAMES = [
@@ -182,7 +188,7 @@ function GithubMark() {
       fill="currentColor"
       aria-hidden="true"
     >
-      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.04 11.04 0 0 1 2.89-.39c.98 0 1.97.13 2.89.39 2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.02 2.79-.02 3.17 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z" />
+      <path d={siGithub.path} />
     </svg>
   );
 }
@@ -212,6 +218,7 @@ export function ChartCard({
     useNavigationMotion();
   const [hovered, setHovered] = useState<ActiveTooltip | null>(null);
   const [fetchStatus, setFetchStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [loadingVisible, setLoadingVisible] = useState(false);
   const [cells, setCells] = useState<CellData[]>(EMPTY_CELLS);
   const [totalLabel, setTotalLabel] = useState<string>("");
   const [loadError, setLoadError] = useState<ChartErrorState | null>(null);
@@ -224,6 +231,7 @@ export function ChartCard({
 
   const status = forcedStatus ?? fetchStatus;
   const isLoading = status === "loading";
+  const showLoadingUI = forcedStatus === "loading" || (isLoading && loadingVisible);
   const isError = status === "error";
 
   // Load contribution data from the backend proxy endpoint (/api/github/contributions).
@@ -231,18 +239,38 @@ export function ChartCard({
     if (forcedStatus !== undefined) return;
 
     const controller = new AbortController();
-    const startedAt = Date.now();
+    let loadingShownAt: number | null = null;
     let settleTimer: number | null = null;
 
+    const showLoadingTimer = window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+      loadingShownAt = Date.now();
+      setLoadingVisible(true);
+    }, LOADING_SHOW_DELAY_MS);
+
     const finishAfterDwell = (apply: () => void) => {
-      const elapsed = Date.now() - startedAt;
-      const wait = Math.max(0, MIN_LOADING_DISPLAY_MS - elapsed);
+      window.clearTimeout(showLoadingTimer);
+      if (loadingShownAt === null) {
+        if (!controller.signal.aborted) {
+          setLoadingVisible(false);
+          apply();
+        }
+        return;
+      }
+      const elapsed = Date.now() - loadingShownAt;
+      const wait = Math.max(0, MIN_LOADING_VISIBLE_MS - elapsed);
       if (wait === 0) {
-        if (!controller.signal.aborted) apply();
+        if (!controller.signal.aborted) {
+          setLoadingVisible(false);
+          apply();
+        }
         return;
       }
       settleTimer = window.setTimeout(() => {
-        if (!controller.signal.aborted) apply();
+        if (!controller.signal.aborted) {
+          setLoadingVisible(false);
+          apply();
+        }
       }, wait);
     };
 
@@ -279,20 +307,22 @@ export function ChartCard({
 
     return () => {
       controller.abort();
+      window.clearTimeout(showLoadingTimer);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
     };
   }, [forcedStatus, retryAttempt]);
 
   // Auto-retry silently every 30 seconds after a failed fetch.
   const triggerRetry = useCallback(() => {
+    setLoadingVisible(false);
     setFetchStatus("loading");
     setRetryAttempt((n) => n + 1);
   }, []);
   useAutoRetry(forcedStatus === undefined && fetchStatus === "error", triggerRetry);
 
-  // Randomized scatter across the active grid while loading (desktop, motion allowed).
+  // Randomized scatter across the active grid once loading UI becomes visible.
   useEffect(() => {
-    if (!isLoading || !animationsEnabled) return;
+    if (!showLoadingUI || !animationsEnabled) return;
 
     const first = window.setTimeout(() => {
       setScatterLevels(makeInitialScatter());
@@ -305,7 +335,7 @@ export function ChartCard({
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, [isLoading, animationsEnabled]);
+  }, [showLoadingUI, animationsEnabled]);
 
   // Play a brief freezing-shiver animation when arriving from /about -> /#chart.
   useEffect(() => {
@@ -353,9 +383,9 @@ export function ChartCard({
 
   const effectiveErrorCode = errorCode !== null ? errorCode : loadError?.status ?? null;
   const effectiveErrorLabel = httpStatusLabel(effectiveErrorCode, loadError?.label);
-  const metaLabel = isLoading
+  const metaLabel = showLoadingUI
     ? "Fetching..."
-    : isError
+    : isLoading || isError
       ? ""
       : forcedTotalLabel ?? totalLabel;
 
@@ -405,15 +435,17 @@ export function ChartCard({
         <div
           ref={gridRef}
           className="chart-grid"
-          data-loading={isLoading ? "true" : undefined}
+          data-loading={showLoadingUI ? "true" : undefined}
           onPointerLeave={isLoading ? undefined : hideCell}
         >
           {cells.map((c, idx) => {
-            const activeLevel = isLoading
+            const activeLevel = showLoadingUI
               ? animationsEnabled
                 ? scatterLevels[idx] ?? 0
                 : 0
-              : c.level;
+              : isLoading
+                ? 0
+                : c.level;
             const summary =
               c.count === 0
                 ? "No contributions"

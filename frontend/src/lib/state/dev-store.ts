@@ -138,7 +138,10 @@ const MOCK_VARIANTS: CustomProject["mockVariant"][] = [
   "servify",
 ];
 
+const IS_PROD = process.env.NODE_ENV === "production";
+
 function subscribe(callback: () => void) {
+  if (IS_PROD) return () => {};
   window.addEventListener("storage", callback);
   window.addEventListener(DEV_EVENT, callback);
   return () => {
@@ -148,6 +151,7 @@ function subscribe(callback: () => void) {
 }
 
 function getSnapshot(): string {
+  if (IS_PROD) return DEFAULT_JSON;
   try {
     return localStorage.getItem(STORAGE_KEY) ?? DEFAULT_JSON;
   } catch {
