@@ -47,12 +47,18 @@ func main() {
 	queries := database.New(db)
 
 	refreshToken := loadRefreshToken(queries, logger)
+	sharedTransport := http.DefaultTransport.(*http.Transport).Clone()
+	newHTTPClient := func(timeout time.Duration) *http.Client {
+		return &http.Client{Transport: sharedTransport, Timeout: timeout}
+	}
+
 	spotifyAuth := spotify.NewAuth(
 		spotify.AuthConfig{
 			ClientID:     cfg.SpotifyClientID,
 			ClientSecret: cfg.SpotifyClientSecret,
 			RedirectURI:  cfg.SpotifyRedirectURI,
 			Scopes:       cfg.SpotifyScopes,
+			HTTPClient:   newHTTPClient(10 * time.Second),
 		},
 		refreshToken,
 		func(token string) error {
@@ -74,21 +80,26 @@ func main() {
 		logger.Info("spotify not yet authorized; call /music/login with X-Admin-Secret to connect")
 	}
 
-	spotifyClient := spotify.NewClient(spotifyAuth, nil)
-	deezerClient := deezer.NewClient(nil)
-	gitHubClient := github.NewClient(nil, cfg.GitHubToken, cfg.GitHubUsername)
+	spotifyClient := spotify.NewClient(spotifyAuth, newHTTPClient(10*time.Second))
+	deezerClient := deezer.NewClient(newHTTPClient(10 * time.Second))
+	gitHubClient := github.NewClient(newHTTPClient(15*time.Second), cfg.GitHubToken, cfg.GitHubUsername)
 
 	spotify.StartSync(appCtx, db, queries, spotifyClient, deezerClient, logger)
 
+	messageHandler := messageboard.NewHandler(db)
+	messageHandler.SetLogger(logger)
+	messageHandler.SetShutdownContext(appCtx)
+
+	musicHandler := spotify.NewHandler(queries, spotifyAuth, spotifyClient, deezerClient, cfg.MusicLoginSecret)
+	musicHandler.SetLogger(logger)
+	musicHandler.SetShutdownContext(appCtx)
+
 	srv := &Server{
-		cfg:           cfg,
-		db:            db,
-		queries:       queries,
-		spotifyAuth:   spotifyAuth,
-		spotifyClient: spotifyClient,
-		deezerClient:  deezerClient,
-		gitHubClient:  gitHubClient,
-		logger:        logger,
+		cfg:            cfg,
+		messageHandler: messageHandler,
+		musicHandler:   musicHandler,
+		gitHubHandler:  github.NewHandler(gitHubClient, logger),
+		logger:         logger,
 	}
 
 	httpServer := &http.Server{
@@ -113,6 +124,18 @@ func main() {
 		logger.Error("server failed", "err", err)
 		os.Exit(1)
 	}
+
+	// Wait for background now-playing goroutines to finish before db.Close runs.
+	done := make(chan struct{})
+	go func() {
+		musicHandler.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		logger.Warn("timed out waiting for background music workers to exit")
+	}
 }
 
 func loadRefreshToken(queries *database.Queries, logger *slog.Logger) string {
@@ -130,9 +153,6 @@ func loadRefreshToken(queries *database.Queries, logger *slog.Logger) string {
 }
 
 func (s *Server) routes() http.Handler {
-	messageHandler := messageboard.NewHandler(s.db)
-	musicHandler := spotify.NewHandler(s.queries, s.spotifyAuth, s.spotifyClient, s.deezerClient, s.cfg.MusicLoginSecret)
-	gitHubHandler := github.NewHandler(s.gitHubClient, s.logger)
 	r := chi.NewRouter()
 
 	r.Use(middleware.RequestID)
@@ -142,21 +162,22 @@ func (s *Server) routes() http.Handler {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: s.cfg.CORSAllowedOrigins,
 		AllowedMethods: []string{"GET", "POST", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Content-Type", "X-Admin-Secret"},
+		AllowedHeaders: []string{"Accept", "Content-Type"},
 		MaxAge:         300,
 	}))
 
 	// Long-lived SSE streams mounted outside middleware.Timeout.
-	r.Get("/music/now-playing", musicHandler.NowPlayingSSE)
-	r.Get("/messages/stream", messageHandler.StreamMessages)
+	r.Get("/music/now-playing", s.musicHandler.NowPlayingSSE)
+	r.Get("/messages/stream", s.messageHandler.StreamMessages)
 
 	r.Group(func(r chi.Router) {
-		r.Use(middleware.Timeout(60 * time.Second))
+		// Keep handler timeout below http.Server.WriteTimeout so it fires cleanly first.
+		r.Use(middleware.Timeout(25 * time.Second))
 
 		r.Get("/health", s.healthCheck)
-		r.Route("/messages", messageHandler.MessageRouter)
-		r.Route("/music", musicHandler.MusicRouter)
-		r.Route("/contributions", gitHubHandler.GitHubRouter)
+		r.Route("/messages", s.messageHandler.MessageRouter)
+		r.Route("/music", s.musicHandler.MusicRouter)
+		r.Route("/contributions", s.gitHubHandler.GitHubRouter)
 	})
 
 	return r
@@ -168,12 +189,9 @@ func (s *Server) healthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 type Server struct {
-	cfg           config.Config
-	db            *sql.DB
-	queries       *database.Queries
-	spotifyAuth   *spotify.Auth
-	spotifyClient *spotify.Client
-	deezerClient  *deezer.Client
-	gitHubClient  *github.Client
-	logger        *slog.Logger
+	cfg            config.Config
+	messageHandler *messageboard.Handler
+	musicHandler   *spotify.Handler
+	gitHubHandler  *github.Handler
+	logger         *slog.Logger
 }

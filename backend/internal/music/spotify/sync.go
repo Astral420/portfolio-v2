@@ -27,6 +27,9 @@ type PreviewFetcher interface {
 }
 
 func StartSync(ctx context.Context, db *sql.DB, q *database.Queries, client *Client, previews PreviewFetcher, logger *slog.Logger) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	previewWake := make(chan struct{}, 1)
 	wakePreviews := func() {
 		select {
@@ -35,18 +38,17 @@ func StartSync(ctx context.Context, db *sql.DB, q *database.Queries, client *Cli
 		}
 	}
 
-	// Background preview worker: drains unfetched/expired preview URLs on
-	// startup and weekly, and backfills only unfetched (expires_at = 0) tracks
-	// when woken by Spotify sync so short-lived signed URLs aren't re-fetched
-	// every 2 minutes.
+	// Background preview worker: backfills only unfetched tracks (expires_at = 0)
+	// on startup and when woken by Spotify sync. Expired short-lived signed Deezer
+	// URLs are refreshed lazily on demand when a user hovers/plays a track.
 	go func() {
-		runPreviews := func(onlyUnfetched bool) {
-			if err := refreshPreviews(ctx, db, q, previews, onlyUnfetched); err != nil {
+		runPreviews := func() {
+			if err := refreshPreviews(ctx, q, previews, true, logger); err != nil {
 				logger.Warn("deezer preview refresh failed", "err", err)
 			}
 		}
 
-		runPreviews(false)
+		runPreviews()
 
 		ticker := time.NewTicker(previewCheckEvery)
 		defer ticker.Stop()
@@ -56,9 +58,9 @@ func StartSync(ctx context.Context, db *sql.DB, q *database.Queries, client *Cli
 			case <-ctx.Done():
 				return
 			case <-previewWake:
-				runPreviews(true)
+				runPreviews()
 			case <-ticker.C:
-				runPreviews(false)
+				runPreviews()
 			}
 		}
 	}()
@@ -161,19 +163,19 @@ func SyncRecentlyPlayed(ctx context.Context, db *sql.DB, q *database.Queries, cl
 	return nil
 }
 
-func RefreshPreviews(ctx context.Context, db *sql.DB, q *database.Queries, previews PreviewFetcher) error {
-	return refreshPreviews(ctx, db, q, previews, false)
+func RefreshPreviews(ctx context.Context, _ *sql.DB, q *database.Queries, previews PreviewFetcher) error {
+	return refreshPreviews(ctx, q, previews, false, slog.Default())
 }
 
-func refreshPreviews(ctx context.Context, db *sql.DB, q *database.Queries, previews PreviewFetcher, onlyUnfetched bool) error {
+func refreshPreviews(ctx context.Context, q *database.Queries, previews PreviewFetcher, onlyUnfetched bool, logger *slog.Logger) error {
 	if previews == nil {
 		return nil
 	}
-
-	type trackRow struct {
-		id, name, artist, isrc string
+	if logger == nil {
+		logger = slog.Default()
 	}
 
+	var offset int64
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -183,50 +185,36 @@ func refreshPreviews(ctx context.Context, db *sql.DB, q *database.Queries, previ
 		if onlyUnfetched {
 			cutoff = 0
 		}
-		rows, err := db.QueryContext(ctx, `
-			SELECT track_id, name, artist_name, isrc
-			FROM tracks
-			WHERE expires_at <= ?
-			LIMIT ?
-		`, cutoff, previewBatchSize)
+		due, err := q.ListTracksDueForPreview(ctx, database.ListTracksDueForPreviewParams{
+			ExpiresAt: cutoff,
+			Limit:     previewBatchSize,
+			Offset:    offset,
+		})
 		if err != nil {
 			return err
-		}
-
-		var due []trackRow
-		for rows.Next() {
-			var r trackRow
-			var isrc sql.NullString
-			if err := rows.Scan(&r.id, &r.name, &r.artist, &isrc); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			r.isrc = isrc.String
-			due = append(due, r)
-		}
-		scanErr := rows.Err()
-		_ = rows.Close()
-		if scanErr != nil {
-			return scanErr
 		}
 		if len(due) == 0 {
 			return nil
 		}
 
 		updated := 0
+		failed := 0
 		for _, t := range due {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			previewURL, err := previews.PreviewURL(ctx, t.isrc, t.name, t.artist)
+			previewURL, err := previews.PreviewURL(ctx, t.Isrc.String, t.Name, t.ArtistName)
 			if err != nil {
+				logger.Warn("deezer preview lookup failed", "track_id", t.TrackID, "err", err)
+				failed++
 				continue
 			}
 			if err := q.SetPreview(ctx, database.SetPreviewParams{
-				TrackID:    t.id,
+				TrackID:    t.TrackID,
 				PreviewUrl: toNullString(previewURL),
 				ExpiresAt:  previewExpiresAt(previewURL, time.Now()),
 			}); err != nil {
+				logger.Warn("failed to persist track preview", "track_id", t.TrackID, "err", err)
 				return err
 			}
 			updated++
@@ -236,6 +224,8 @@ func refreshPreviews(ctx context.Context, db *sql.DB, q *database.Queries, previ
 		if len(due) < previewBatchSize || updated == 0 {
 			return nil
 		}
+		// Advance past failing rows still at expires_at <= cutoff so healthy tracks behind them run.
+		offset += int64(failed)
 	}
 }
 

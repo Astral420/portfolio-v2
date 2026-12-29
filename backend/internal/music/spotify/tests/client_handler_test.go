@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -503,5 +504,137 @@ func TestClientRateLimitError(t *testing.T) {
 				t.Errorf("RetryAfter = %s, want %s", rl.RetryAfter, tc.want)
 			}
 		})
+	}
+}
+
+type blockingPreview struct {
+	calls   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+	url     string
+}
+
+func (b *blockingPreview) PreviewURL(context.Context, string, string, string) (string, error) {
+	if b.calls.Add(1) == 1 && b.started != nil {
+		select {
+		case b.started <- struct{}{}:
+		default:
+		}
+	}
+	if b.release != nil {
+		<-b.release
+	}
+	return b.url, nil
+}
+
+func TestPreviewSingleflightDeduplicatesConcurrentRequests(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	q := database.New(db)
+
+	if err := q.UpsertArtist(ctx, database.UpsertArtistParams{ArtistID: "ar1", Name: "Artist", SpotifyUrl: "https://sp/ar1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertAlbum(ctx, database.UpsertAlbumParams{AlbumID: "al1", Name: "Album", ArtistName: "Artist"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertTrack(ctx, database.UpsertTrackParams{TrackID: "t1", AlbumID: sql.NullString{String: "al1", Valid: true}, ArtistID: sql.NullString{String: "ar1", Valid: true}, Name: "Song", ArtistName: "Artist", SpotifyUrl: "https://sp/t1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	fetcher := &blockingPreview{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		url:     "https://cdns.example/t1.mp3?hdnea=exp=" + fmt.Sprint(time.Now().Add(time.Hour).Unix()),
+	}
+	router := newRouter(spotify.NewHandler(q, nil, nil, fetcher, testLoginSecret))
+
+	const n = 5
+	var wg sync.WaitGroup
+	codes := make(chan int, n)
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/music/tracks/t1/preview", nil))
+			codes <- rec.Code
+		}()
+	}
+
+	select {
+	case <-fetcher.started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for preview fetch")
+	}
+	close(fetcher.release)
+	wg.Wait()
+	close(codes)
+
+	for code := range codes {
+		if code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", code)
+		}
+	}
+	if got := fetcher.calls.Load(); got != 1 {
+		t.Fatalf("expected 1 upstream preview call via singleflight, got %d", got)
+	}
+}
+
+func TestNowPlayingStalePreviewDoesNotOverwriteNewTrack(t *testing.T) {
+	var seq atomic.Int32
+	spotifyClient := spotify.NewClient(staticToken("tok"), &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			n := seq.Add(1)
+			var body string
+			if n == 1 {
+				body = `{"is_playing":true,"item":{"id":"old","name":"Old Track","artists":[{"name":"A"}],"album":{"name":"Al"}}}`
+			} else {
+				body = `{"is_playing":true,"item":{"id":"new","name":"New Track","artists":[{"name":"B"}],"album":{"name":"Al"}}}`
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(body)),
+			}, nil
+		}),
+	})
+
+	preview := &blockingPreview{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		url:     "https://cdns.example/old.mp3",
+	}
+
+	h := spotify.NewHandler(nil, nil, spotifyClient, preview, testLoginSecret)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h.SetShutdownContext(ctx)
+
+	rec := newSSERecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.NowPlayingSSE(rec, httptest.NewRequest(http.MethodGet, "/music/now-playing", nil).WithContext(ctx))
+	}()
+
+	select {
+	case <-preview.started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for preview lookup")
+	}
+
+	// Cancel while old preview is still in flight, then unblock it and wait cleanly.
+	cancel()
+	close(preview.release)
+	<-done
+	h.Wait()
+
+	if strings.Contains(rec.BodyString(), "old.mp3") {
+		t.Fatalf("unexpected stale preview leaked after cancel: %q", rec.BodyString())
 	}
 }

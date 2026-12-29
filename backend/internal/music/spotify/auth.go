@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -20,6 +22,7 @@ const (
 	tokenURL          = "https://accounts.spotify.com/api/token"
 	stateCookie       = "spotify_oauth_state"
 	tokenExpiryBuffer = time.Minute
+	tokenRefreshTTL   = 10 * time.Second
 )
 
 var ErrNotAuthorized = errors.New("spotify: not authorized")
@@ -46,6 +49,7 @@ type Auth struct {
 	onRefresh  func(refreshToken string) error
 
 	mu           sync.Mutex
+	sf           singleflight.Group
 	accessToken  string
 	refreshToken string
 	expiresAt    time.Time
@@ -121,38 +125,66 @@ func (a *Auth) Exchange(ctx context.Context, code string) error {
 
 func (a *Auth) Token(ctx context.Context) (string, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	if a.accessToken != "" && time.Now().Add(tokenExpiryBuffer).Before(a.expiresAt) {
-		return a.accessToken, nil
+		tok := a.accessToken
+		a.mu.Unlock()
+		return tok, nil
 	}
 	if a.refreshToken == "" {
+		a.mu.Unlock()
 		return "", ErrNotAuthorized
 	}
+	a.mu.Unlock()
 
-	form := url.Values{
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {a.refreshToken},
-	}
+	v, err, _ := a.sf.Do("refresh", func() (any, error) {
+		a.mu.Lock()
+		if a.accessToken != "" && time.Now().Add(tokenExpiryBuffer).Before(a.expiresAt) {
+			tok := a.accessToken
+			a.mu.Unlock()
+			return tok, nil
+		}
+		rt := a.refreshToken
+		a.mu.Unlock()
+		if rt == "" {
+			return "", ErrNotAuthorized
+		}
 
-	tok, err := a.requestToken(ctx, form)
-	if err != nil {
-		return "", err
-	}
+		form := url.Values{
+			"grant_type":    {"refresh_token"},
+			"refresh_token": {rt},
+		}
 
-	a.accessToken = tok.AccessToken
-	a.expiresAt = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tokenRefreshTTL)
+		defer cancel()
 
-	if tok.RefreshToken != "" && tok.RefreshToken != a.refreshToken {
-		a.refreshToken = tok.RefreshToken
-		if a.onRefresh != nil {
-			if err := a.onRefresh(tok.RefreshToken); err != nil {
-				return a.accessToken, fmt.Errorf("spotify: persist rotated refresh token: %w", err)
+		tok, err := a.requestToken(refreshCtx, form)
+		if err != nil {
+			return "", err
+		}
+
+		var rotated string
+		a.mu.Lock()
+		a.accessToken = tok.AccessToken
+		a.expiresAt = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+		if tok.RefreshToken != "" && tok.RefreshToken != a.refreshToken {
+			a.refreshToken = tok.RefreshToken
+			rotated = tok.RefreshToken
+		}
+		a.mu.Unlock()
+
+		if rotated != "" && a.onRefresh != nil {
+			if err := a.onRefresh(rotated); err != nil {
+				return tok.AccessToken, fmt.Errorf("spotify: persist rotated refresh token: %w", err)
 			}
 		}
-	}
 
-	return a.accessToken, nil
+		return tok.AccessToken, nil
+	})
+	if err != nil {
+		token, _ := v.(string)
+		return token, err
+	}
+	return v.(string), nil
 }
 
 func (a *Auth) requestToken(ctx context.Context, form url.Values) (tokenResponse, error) {

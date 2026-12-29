@@ -8,46 +8,96 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/Astral420/portfolio-v2/internal/database"
+	"github.com/Astral420/portfolio-v2/internal/httpx"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
-	loginSecretHeader = "X-Admin-Secret"
-	nowPlayingPoll    = 10 * time.Second
-	sseKeepAlive      = 25 * time.Second
+	loginSecretHeader   = "X-Admin-Secret"
+	nowPlayingPoll      = 10 * time.Second
+	sseKeepAlive        = 25 * time.Second
+	defaultMaxSSE       = 100
+	defaultPreviewLimit = 60
+	defaultPreviewWin   = time.Minute
+	previewFetchTimeout = 10 * time.Second
 )
 
+var errSavePreview = errors.New("failed to save preview")
+
 type Handler struct {
-	queries     *database.Queries
-	auth        *Auth
-	client      *Client
-	previews    PreviewFetcher
-	loginSecret string
+	queries        *database.Queries
+	auth           *Auth
+	client         *Client
+	previews       PreviewFetcher
+	loginSecret    string
+	logger         *slog.Logger
+	shutdownCtx    context.Context
+	sseGuard       *httpx.SSEGuard
+	previewLimiter *httpx.RateLimiter
+	previewSF      singleflight.Group
+
+	wg sync.WaitGroup
 
 	npMu          sync.Mutex
 	npSubs        map[chan []byte]struct{}
 	npLast        []byte
 	npCancel      context.CancelFunc
 	npTrackID     string
+	npGen         uint64
 	npPreviewURL  string
 	npPreviewStop context.CancelFunc
 }
 
 func NewHandler(queries *database.Queries, auth *Auth, client *Client, previews PreviewFetcher, loginSecret string) *Handler {
 	return &Handler{
-		queries:     queries,
-		auth:        auth,
-		client:      client,
-		previews:    previews,
-		loginSecret: loginSecret,
-		npSubs:      make(map[chan []byte]struct{}),
+		queries:        queries,
+		auth:           auth,
+		client:         client,
+		previews:       previews,
+		loginSecret:    loginSecret,
+		shutdownCtx:    context.Background(),
+		sseGuard:       httpx.NewSSEGuard(defaultMaxSSE),
+		previewLimiter: httpx.NewRateLimiter(defaultPreviewLimit, defaultPreviewWin),
+		npSubs:         make(map[chan []byte]struct{}),
 	}
+}
+
+func (h *Handler) SetLogger(logger *slog.Logger) {
+	h.logger = logger
+}
+
+func (h *Handler) SetShutdownContext(ctx context.Context) {
+	if ctx != nil {
+		h.shutdownCtx = ctx
+	}
+}
+
+func (h *Handler) SetSSEGuard(guard *httpx.SSEGuard) {
+	h.sseGuard = guard
+}
+
+func (h *Handler) SetPreviewLimiter(limiter *httpx.RateLimiter) {
+	h.previewLimiter = limiter
+}
+
+// Wait blocks until all background now-playing goroutines have exited.
+func (h *Handler) Wait() {
+	h.wg.Wait()
+}
+
+func (h *Handler) log() *slog.Logger {
+	if h.logger != nil {
+		return h.logger
+	}
+	return slog.Default()
 }
 
 func (h *Handler) MusicRouter(r chi.Router) {
@@ -56,7 +106,7 @@ func (h *Handler) MusicRouter(r chi.Router) {
 	r.Get("/recent", h.recent)
 	r.Get("/albums", h.albums)
 	r.Get("/artists", h.artists)
-	r.Get("/tracks/{trackID}/preview", h.preview)
+	r.With(h.previewLimiter.Middleware).Get("/tracks/{trackID}/preview", h.preview)
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +172,7 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.auth.Exchange(r.Context(), code); err != nil {
+		h.log().Warn("spotify oauth code exchange failed", "err", err)
 		http.Error(w, "failed to exchange authorization code", http.StatusBadGateway)
 		return
 	}
@@ -138,21 +189,24 @@ func (h *Handler) NowPlayingSSE(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	if !h.sseGuard.Acquire() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "too many active connections")
+		return
+	}
+	defer h.sseGuard.Release()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	httpx.SetSSEHeaders(w)
 
 	ch, initial := h.subscribeNowPlaying()
 	defer h.unsubscribeNowPlaying(ch)
 
 	if len(initial) > 0 {
-		if _, err := fmt.Fprintf(w, "event: now-playing\ndata: %s\n\n", initial); err != nil {
+		if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+			_, err := fmt.Fprintf(w, "event: now-playing\ndata: %s\n\n", initial)
+			return err
+		}); err != nil {
 			return
 		}
-		flusher.Flush()
 	}
 
 	keepAlive := time.NewTicker(sseKeepAlive)
@@ -162,16 +216,22 @@ func (h *Handler) NowPlayingSSE(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-h.shutdownCtx.Done():
+			return
 		case payload := <-ch:
-			if _, err := fmt.Fprintf(w, "event: now-playing\ndata: %s\n\n", payload); err != nil {
+			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+				_, err := fmt.Fprintf(w, "event: now-playing\ndata: %s\n\n", payload)
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+				_, err := fmt.Fprint(w, ": keepalive\n\n")
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }
@@ -182,10 +242,14 @@ func (h *Handler) subscribeNowPlaying() (chan []byte, []byte) {
 	defer h.npMu.Unlock()
 
 	h.npSubs[ch] = struct{}{}
-	if h.npCancel == nil && h.client != nil {
-		ctx, cancel := context.WithCancel(context.Background())
+	if h.npCancel == nil && h.client != nil && h.shutdownCtx.Err() == nil {
+		ctx, cancel := context.WithCancel(h.shutdownCtx)
 		h.npCancel = cancel
-		go h.pollNowPlaying(ctx)
+		h.wg.Add(1)
+		go func() {
+			defer h.wg.Done()
+			h.pollNowPlaying(ctx)
+		}()
 	}
 	return ch, h.npLast
 }
@@ -235,6 +299,7 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 			fetchPreview bool
 			previewCtx   context.Context
 			trackCopy    NowPlaying
+			gen          uint64
 		)
 
 		h.npMu.Lock()
@@ -246,6 +311,7 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 			}
 			h.npTrackID = ""
 			h.npPreviewURL = ""
+			h.npGen++
 		case np.TrackID == h.npTrackID:
 			np.PreviewURL = h.npPreviewURL
 		default:
@@ -255,6 +321,8 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 			}
 			h.npTrackID = np.TrackID
 			h.npPreviewURL = ""
+			h.npGen++
+			gen = h.npGen
 			if cachedOK {
 				h.npPreviewURL = cachedURL
 				np.PreviewURL = cachedURL
@@ -264,12 +332,15 @@ func (h *Handler) pollNowPlaying(ctx context.Context) {
 				trackCopy = *np
 			}
 		}
+		h.broadcastNowPlayingLocked(np)
 		h.npMu.Unlock()
 
-		h.broadcastNowPlaying(np)
-
 		if fetchPreview {
-			go h.resolveNowPlayingPreview(previewCtx, trackCopy)
+			h.wg.Add(1)
+			go func() {
+				defer h.wg.Done()
+				h.resolveNowPlayingPreview(previewCtx, trackCopy, gen)
+			}()
 		}
 		return nowPlayingPoll
 	}
@@ -300,23 +371,31 @@ func (h *Handler) cachedPreview(ctx context.Context, trackID string) (string, bo
 	return track.PreviewUrl.String, true
 }
 
-func (h *Handler) resolveNowPlayingPreview(ctx context.Context, track NowPlaying) {
+func (h *Handler) resolveNowPlayingPreview(ctx context.Context, track NowPlaying, gen uint64) {
 	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
 	url, err := h.previews.PreviewURL(reqCtx, track.ISRC, track.Name, track.ArtistName)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
+		if ctx.Err() == nil {
+			h.log().Warn("now-playing preview lookup failed", "track_id", track.TrackID, "err", err)
+		}
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 
 	// Best-effort cache in SQLite (updates 0 rows cleanly if track isn't synced yet).
 	if h.queries != nil {
-		saveCtx, saveCancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = h.queries.SetPreview(saveCtx, database.SetPreviewParams{
+		saveCtx, saveCancel := context.WithTimeout(h.shutdownCtx, 3*time.Second)
+		if err := h.queries.SetPreview(saveCtx, database.SetPreviewParams{
 			TrackID:    track.TrackID,
 			PreviewUrl: toNullString(url),
 			ExpiresAt:  previewExpiresAt(url, time.Now()),
-		})
+		}); err != nil && h.shutdownCtx.Err() == nil {
+			h.log().Warn("failed to cache now-playing preview", "track_id", track.TrackID, "err", err)
+		}
 		saveCancel()
 	}
 
@@ -325,8 +404,8 @@ func (h *Handler) resolveNowPlayingPreview(ctx context.Context, track NowPlaying
 	}
 
 	h.npMu.Lock()
-	if h.npTrackID != track.TrackID {
-		h.npMu.Unlock()
+	defer h.npMu.Unlock()
+	if h.npTrackID != track.TrackID || h.npGen != gen {
 		return
 	}
 	h.npPreviewURL = url
@@ -335,19 +414,14 @@ func (h *Handler) resolveNowPlayingPreview(ctx context.Context, track NowPlaying
 		updated = track
 	}
 	updated.PreviewURL = url
-	h.npMu.Unlock()
-
-	h.broadcastNowPlaying(&updated)
+	h.broadcastNowPlayingLocked(&updated)
 }
 
-func (h *Handler) broadcastNowPlaying(np *NowPlaying) {
+func (h *Handler) broadcastNowPlayingLocked(np *NowPlaying) {
 	payload, err := json.Marshal(np)
 	if err != nil {
 		return
 	}
-
-	h.npMu.Lock()
-	defer h.npMu.Unlock()
 	if bytes.Equal(payload, h.npLast) {
 		return
 	}
@@ -380,6 +454,7 @@ type recentTrackJSON struct {
 func (h *Handler) recent(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentlyPlayed(r.Context(), parseLimit(r, 24))
 	if err != nil {
+		h.log().Error("failed to list recently played tracks", "err", err)
 		http.Error(w, "failed to load recently played", http.StatusInternalServerError)
 		return
 	}
@@ -395,7 +470,7 @@ func (h *Handler) recent(w http.ResponseWriter, r *http.Request) {
 			ImageURL:   nullStringPtr(row.ImageUrl),
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 type recentAlbumJSON struct {
@@ -411,6 +486,7 @@ type recentAlbumJSON struct {
 func (h *Handler) albums(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentAlbums(r.Context(), parseLimit(r, 20))
 	if err != nil {
+		h.log().Error("failed to list recent albums", "err", err)
 		http.Error(w, "failed to load recent albums", http.StatusInternalServerError)
 		return
 	}
@@ -427,7 +503,7 @@ func (h *Handler) albums(w http.ResponseWriter, r *http.Request) {
 			LastPlayedAt:   row.LastPlayedAt,
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 type recentArtistJSON struct {
@@ -442,6 +518,7 @@ type recentArtistJSON struct {
 func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentArtists(r.Context(), parseLimit(r, 20))
 	if err != nil {
+		h.log().Error("failed to list recent artists", "err", err)
 		http.Error(w, "failed to load recent artists", http.StatusInternalServerError)
 		return
 	}
@@ -457,7 +534,7 @@ func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 			LastPlayedAt:   row.LastPlayedAt,
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 type previewJSON struct {
@@ -474,13 +551,14 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "track not found", http.StatusNotFound)
 			return
 		}
+		h.log().Error("failed to load track for preview", "track_id", trackID, "err", err)
 		http.Error(w, "failed to load track", http.StatusInternalServerError)
 		return
 	}
 
 	now := time.Now().Unix()
 	if track.PreviewUrl.Valid && track.ExpiresAt > now {
-		writeJSON(w, http.StatusOK, previewJSON{
+		httpx.WriteJSON(w, http.StatusOK, previewJSON{
 			TrackID:    track.TrackID,
 			PreviewURL: nullStringPtr(track.PreviewUrl),
 			ExpiresAt:  track.ExpiresAt,
@@ -493,28 +571,52 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url, err := h.previews.PreviewURL(r.Context(), track.Isrc.String, track.Name, track.ArtistName)
+	v, err, _ := h.previewSF.Do(track.TrackID, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), previewFetchTimeout)
+		defer cancel()
+
+		// Re-check cache in case an earlier flight just populated it.
+		if cached, dbErr := h.queries.GetTrack(ctx, track.TrackID); dbErr == nil &&
+			cached.PreviewUrl.Valid && cached.ExpiresAt > time.Now().Unix() {
+			return previewJSON{
+				TrackID:    cached.TrackID,
+				PreviewURL: nullStringPtr(cached.PreviewUrl),
+				ExpiresAt:  cached.ExpiresAt,
+			}, nil
+		}
+
+		url, fetchErr := h.previews.PreviewURL(ctx, track.Isrc.String, track.Name, track.ArtistName)
+		if fetchErr != nil {
+			h.log().Warn("deezer preview lookup failed", "track_id", track.TrackID, "err", fetchErr)
+			return nil, fetchErr
+		}
+
+		expiresAt := previewExpiresAt(url, time.Now())
+		if saveErr := h.queries.SetPreview(ctx, database.SetPreviewParams{
+			TrackID:    track.TrackID,
+			PreviewUrl: toNullString(url),
+			ExpiresAt:  expiresAt,
+		}); saveErr != nil {
+			h.log().Error("failed to save track preview", "track_id", track.TrackID, "err", saveErr)
+			return nil, errSavePreview
+		}
+
+		return previewJSON{
+			TrackID:    track.TrackID,
+			PreviewURL: nullStringPtr(toNullString(url)),
+			ExpiresAt:  expiresAt,
+		}, nil
+	})
 	if err != nil {
+		if errors.Is(err, errSavePreview) {
+			http.Error(w, "failed to save preview", http.StatusInternalServerError)
+			return
+		}
 		http.Error(w, "failed to fetch preview", http.StatusBadGateway)
 		return
 	}
 
-	expiresAt := previewExpiresAt(url, time.Now())
-
-	if err := h.queries.SetPreview(r.Context(), database.SetPreviewParams{
-		TrackID:    track.TrackID,
-		PreviewUrl: toNullString(url),
-		ExpiresAt:  expiresAt,
-	}); err != nil {
-		http.Error(w, "failed to save preview", http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, previewJSON{
-		TrackID:    track.TrackID,
-		PreviewURL: nullStringPtr(toNullString(url)),
-		ExpiresAt:  expiresAt,
-	})
+	httpx.WriteJSON(w, http.StatusOK, v.(previewJSON))
 }
 
 func parseLimit(r *http.Request, fallback int64) int64 {
@@ -535,10 +637,4 @@ func nullStringPtr(ns sql.NullString) *string {
 	}
 	s := ns.String
 	return &s
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

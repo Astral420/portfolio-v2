@@ -8,7 +8,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Astral420/portfolio-v2/internal/music/spotify"
 	"github.com/go-chi/chi/v5"
@@ -216,4 +219,75 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
+}
+
+func TestTokenConcurrentRefreshAndNonBlockingHasRefreshToken(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if calls.Add(1) == 1 {
+			started <- struct{}{}
+			<-release
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"access_token":"fresh-tok","expires_in":3600}`)),
+		}, nil
+	})
+
+	auth := spotify.NewAuth(spotify.AuthConfig{
+		ClientID:     "cid",
+		ClientSecret: "csec",
+		RedirectURI:  "http://127.0.0.1:8080/music/callback",
+		HTTPClient:   &http.Client{Transport: transport},
+	}, "rt-1", nil)
+
+	const callers = 5
+	var wg sync.WaitGroup
+	errs := make(chan error, callers)
+	for range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tok, err := auth.Token(context.Background())
+			if err != nil {
+				errs <- err
+				return
+			}
+			if tok != "fresh-tok" {
+				errs <- io.ErrUnexpectedEOF
+			}
+		}()
+	}
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for refresh request")
+	}
+
+	// HasRefreshToken must not block while refresh HTTP I/O is in flight.
+	hasRT := make(chan bool, 1)
+	go func() { hasRT <- auth.HasRefreshToken() }()
+	select {
+	case ok := <-hasRT:
+		if !ok {
+			t.Fatal("expected HasRefreshToken() to be true")
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("HasRefreshToken blocked during token refresh")
+	}
+
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent Token error: %v", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected 1 upstream refresh call via singleflight, got %d", got)
+	}
 }

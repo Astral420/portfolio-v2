@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Astral420/portfolio-v2/internal/database"
+	"github.com/Astral420/portfolio-v2/internal/httpx"
 	"github.com/Astral420/portfolio-v2/internal/messageboard"
 	"github.com/go-chi/chi/v5"
 )
@@ -63,6 +64,7 @@ func setupRouter(t *testing.T) http.Handler {
 	t.Cleanup(func() { _ = db.Close() })
 
 	h := messageboard.NewHandler(db)
+	h.SetPostLimiter(nil)
 	r := chi.NewRouter()
 	r.Get("/messages/stream", h.StreamMessages)
 	r.Route("/messages", h.MessageRouter)
@@ -268,4 +270,53 @@ func TestStreamMessagesBroadcastsNewMessages(t *testing.T) {
 	cancel()
 	<-done
 	t.Fatalf("SSE stream did not receive broadcast message: %q", sseRec.BodyString())
+}
+
+func TestPostRateLimitAndSSEConnectionCap(t *testing.T) {
+	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	h := messageboard.NewHandler(db)
+	h.SetPostLimiter(httpx.NewRateLimiter(1, time.Minute))
+	h.SetSSEGuard(httpx.NewSSEGuard(1))
+
+	r := chi.NewRouter()
+	r.Get("/messages/stream", h.StreamMessages)
+	r.Route("/messages", h.MessageRouter)
+
+	if rec := postJSON(t, r, `{"message_body":"first"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("first POST got %d, want 201", rec.Code)
+	}
+	limited := postJSON(t, r, `{"message_body":"second"}`)
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("second POST got %d, want 429", limited.Code)
+	}
+	if limited.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected Retry-After header on 429")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sseRec := newSSERecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.ServeHTTP(sseRec, httptest.NewRequest(http.MethodGet, "/messages/stream", nil).WithContext(ctx))
+	}()
+	select {
+	case <-sseRec.flushed:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for first SSE connection")
+	}
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/messages/stream", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("second SSE got %d, want 503", rec.Code)
+	}
+	cancel()
+	<-done
 }

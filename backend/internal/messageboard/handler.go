@@ -1,11 +1,13 @@
 package messageboard
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,21 +16,29 @@ import (
 	"unicode/utf8"
 
 	"github.com/Astral420/portfolio-v2/internal/database"
+	"github.com/Astral420/portfolio-v2/internal/httpx"
 	"github.com/go-chi/chi/v5"
 )
 
 const (
-	defaultLimit     = 20
-	maxLimit         = 100
-	maxBodyBytes     = 4096
-	maxNameLength    = 30
-	maxMessageLength = 255
-	sseKeepAlive     = 25 * time.Second
-	sseBufferSize    = 16
+	defaultLimit      = 20
+	maxLimit          = 100
+	maxBodyBytes      = 4096
+	maxNameLength     = 30
+	maxMessageLength  = 255
+	sseKeepAlive      = 25 * time.Second
+	sseBufferSize     = 16
+	defaultMaxSSE     = 100
+	defaultPostLimit  = 10
+	defaultPostWindow = time.Minute
 )
 
 type Handler struct {
-	queries *database.Queries
+	queries     *database.Queries
+	logger      *slog.Logger
+	shutdownCtx context.Context
+	sseGuard    *httpx.SSEGuard
+	postLimiter *httpx.RateLimiter
 
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -36,14 +46,42 @@ type Handler struct {
 
 func NewHandler(db *sql.DB) *Handler {
 	return &Handler{
-		queries: database.New(db),
-		subs:    make(map[chan []byte]struct{}),
+		queries:     database.New(db),
+		shutdownCtx: context.Background(),
+		sseGuard:    httpx.NewSSEGuard(defaultMaxSSE),
+		postLimiter: httpx.NewRateLimiter(defaultPostLimit, defaultPostWindow),
+		subs:        make(map[chan []byte]struct{}),
 	}
+}
+
+func (h *Handler) SetLogger(logger *slog.Logger) {
+	h.logger = logger
+}
+
+func (h *Handler) SetShutdownContext(ctx context.Context) {
+	if ctx != nil {
+		h.shutdownCtx = ctx
+	}
+}
+
+func (h *Handler) SetSSEGuard(guard *httpx.SSEGuard) {
+	h.sseGuard = guard
+}
+
+func (h *Handler) SetPostLimiter(limiter *httpx.RateLimiter) {
+	h.postLimiter = limiter
+}
+
+func (h *Handler) log() *slog.Logger {
+	if h.logger != nil {
+		return h.logger
+	}
+	return slog.Default()
 }
 
 func (h *Handler) MessageRouter(r chi.Router) {
 	r.Get("/", h.listMessages)
-	r.Post("/", h.postMessage)
+	r.With(h.postLimiter.Middleware).Post("/", h.postMessage)
 }
 
 type messageJSON struct {
@@ -75,7 +113,7 @@ func (h *Handler) listMessages(w http.ResponseWriter, r *http.Request) {
 	if rawBefore := strings.TrimSpace(r.URL.Query().Get("before")); rawBefore != "" {
 		before, parseErr := strconv.ParseInt(rawBefore, 10, 64)
 		if parseErr != nil || before < 1 {
-			writeError(w, http.StatusBadRequest, "invalid before cursor")
+			httpx.WriteError(w, http.StatusBadRequest, "invalid before cursor")
 			return
 		}
 		rows, err = h.queries.ListMessagesBefore(r.Context(), database.ListMessagesBeforeParams{
@@ -86,7 +124,8 @@ func (h *Handler) listMessages(w http.ResponseWriter, r *http.Request) {
 		rows, err = h.queries.ListMessages(r.Context(), fetchLimit)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load messages")
+		h.log().Error("failed to list messages", "err", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load messages")
 		return
 	}
 
@@ -102,7 +141,7 @@ func (h *Handler) listMessages(w http.ResponseWriter, r *http.Request) {
 		out = append(out, toMessageJSON(row))
 	}
 
-	writeJSON(w, http.StatusOK, listMessagesResponse{
+	httpx.WriteJSON(w, http.StatusOK, listMessagesResponse{
 		Messages:   out,
 		NextBefore: nextBefore,
 	})
@@ -116,20 +155,20 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSONBody(r.Body, &req); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
 			return
 		}
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	body := strings.TrimSpace(req.MessageBody)
 	if body == "" {
-		writeError(w, http.StatusBadRequest, "message_body is required")
+		httpx.WriteError(w, http.StatusBadRequest, "message_body is required")
 		return
 	}
 	if utf8.RuneCountInString(body) > maxMessageLength {
-		writeError(w, http.StatusBadRequest, "message_body must be 255 characters or fewer")
+		httpx.WriteError(w, http.StatusBadRequest, "message_body must be 255 characters or fewer")
 		return
 	}
 
@@ -137,7 +176,7 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if utf8.RuneCountInString(trimmed) > maxNameLength {
-			writeError(w, http.StatusBadRequest, "name must be 30 characters or fewer")
+			httpx.WriteError(w, http.StatusBadRequest, "name must be 30 characters or fewer")
 			return
 		}
 		if trimmed != "" {
@@ -150,7 +189,8 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 		MessageBody: body,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save message")
+		h.log().Error("failed to save message", "err", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to save message")
 		return
 	}
 
@@ -159,7 +199,7 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 		h.broadcast(payload)
 	}
 
-	writeJSON(w, http.StatusCreated, msg)
+	httpx.WriteJSON(w, http.StatusCreated, msg)
 }
 
 // StreamMessages streams newly created messages over Server-Sent Events.
@@ -170,20 +210,23 @@ func (h *Handler) StreamMessages(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	if !h.sseGuard.Acquire() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "too many active connections")
+		return
+	}
+	defer h.sseGuard.Release()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	httpx.SetSSEHeaders(w)
 
 	ch := h.subscribe()
 	defer h.unsubscribe(ch)
 
-	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
+	if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+		_, err := fmt.Fprint(w, ": connected\n\n")
+		return err
+	}); err != nil {
 		return
 	}
-	flusher.Flush()
 
 	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
@@ -192,16 +235,22 @@ func (h *Handler) StreamMessages(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-h.shutdownCtx.Done():
+			return
 		case payload := <-ch:
-			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", payload); err != nil {
+			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+				_, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", payload)
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-keepAlive.C:
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
+				_, err := fmt.Fprint(w, ": keepalive\n\n")
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }
@@ -270,16 +319,4 @@ func decodeJSONBody(r io.Reader, dst any) error {
 		return err
 	}
 	return nil
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, struct {
-		Error string `json:"error"`
-	}{Error: msg})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
