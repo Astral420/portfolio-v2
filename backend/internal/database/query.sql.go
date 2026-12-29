@@ -328,6 +328,55 @@ func (q *Queries) ListRecentlyPlayed(ctx context.Context, limit int64) ([]ListRe
 	return items, nil
 }
 
+const listTracksDueForPreview = `-- name: ListTracksDueForPreview :many
+SELECT track_id, name, artist_name, isrc
+FROM tracks
+WHERE expires_at <= ?
+ORDER BY expires_at ASC, track_id ASC
+LIMIT ? OFFSET ?
+`
+
+type ListTracksDueForPreviewParams struct {
+	ExpiresAt int64
+	Limit     int64
+	Offset    int64
+}
+
+type ListTracksDueForPreviewRow struct {
+	TrackID    string
+	Name       string
+	ArtistName string
+	Isrc       sql.NullString
+}
+
+func (q *Queries) ListTracksDueForPreview(ctx context.Context, arg ListTracksDueForPreviewParams) ([]ListTracksDueForPreviewRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTracksDueForPreview, arg.ExpiresAt, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTracksDueForPreviewRow
+	for rows.Next() {
+		var i ListTracksDueForPreviewRow
+		if err := rows.Scan(
+			&i.TrackID,
+			&i.Name,
+			&i.ArtistName,
+			&i.Isrc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveAuth = `-- name: SaveAuth :exec
 INSERT INTO spotify_auth (id, refresh_token, authorized_at)
 VALUES (1, ?, ?)

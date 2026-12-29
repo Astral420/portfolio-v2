@@ -66,6 +66,13 @@ LIMIT ?;
 -- name: GetTrack :one
 SELECT * FROM tracks WHERE track_id = ?;
 
+-- name: ListTracksDueForPreview :many
+SELECT track_id, name, artist_name, isrc
+FROM tracks
+WHERE expires_at <= ?
+ORDER BY expires_at ASC, track_id ASC
+LIMIT ? OFFSET ?;
+
 -- name: SetPreview :exec
 UPDATE tracks SET preview_url = ?, expires_at = ? WHERE track_id = ?;
 
