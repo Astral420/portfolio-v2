@@ -146,6 +146,8 @@ export function MessageBoardCard() {
   // Subscribe to live message broadcasts over SSE.
   useEffect(() => {
     const es = new EventSource(MESSAGES_STREAM_ENDPOINT);
+    let disconnected = false;
+    let catchUpController: AbortController | null = null;
 
     const onMessage = (event: MessageEvent<string>) => {
       try {
@@ -167,9 +169,35 @@ export function MessageBoardCard() {
       }
     };
 
+    const onError = () => {
+      disconnected = true;
+    };
+
+    const onOpen = () => {
+      if (!disconnected) return;
+      disconnected = false;
+      catchUpController?.abort();
+      const controller = new AbortController();
+      catchUpController = controller;
+      fetchMessages({ limit: DEFAULT_MESSAGES_LIMIT, signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setMessages((prev) => mergeMessages(prev, res.messages));
+          setNowMs(Date.now());
+        })
+        .catch(() => {
+          // Best-effort catch-up on reconnect.
+        });
+    };
+
     es.addEventListener("message", onMessage as EventListener);
+    es.addEventListener("error", onError);
+    es.addEventListener("open", onOpen);
     return () => {
+      catchUpController?.abort();
       es.removeEventListener("message", onMessage as EventListener);
+      es.removeEventListener("error", onError);
+      es.removeEventListener("open", onOpen);
       es.close();
     };
   }, []);
