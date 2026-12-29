@@ -4,10 +4,16 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  allowedDevOrigins: ["*.space-z.ai"],
   devIndicators: false,
   images: {
     qualities: [75, 90, 95],
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "i.scdn.co",
+        pathname: "/image/**",
+      },
+    ],
   },
   turbopack: {
     rules: {

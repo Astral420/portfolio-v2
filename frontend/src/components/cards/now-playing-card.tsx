@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Disc3, Music, Volume2, VolumeX } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { SectionLabel } from "@/components/ui/section-label";
 import { CoverArt } from "@/components/music/covers";
@@ -17,6 +18,7 @@ import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   fetchRecentTracks,
   fetchTrackPreview,
+  isSpotifyImageUrl,
   isValidImageUrl,
   type NowPlayingPayload,
   type RecentTrack,
@@ -344,12 +346,14 @@ export function NowPlayingCard() {
       <div className="np-blur" aria-hidden="true">
         <div className="np-blur-art">
           {showImg && display.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <Image
               src={display.imageUrl}
               alt=""
+              fill
+              sizes="128px"
               className="np-cover-img"
               decoding="async"
+              unoptimized={!isSpotifyImageUrl(display.imageUrl)}
               onError={() => markImageFailed(display.imageUrl!)}
             />
           ) : display.customAlbum ? (
@@ -368,13 +372,15 @@ export function NowPlayingCard() {
               title={`${fan.title} - ${fan.artist}`}
             >
               <div className="np-fan-art">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src={fan.imageUrl}
                   alt=""
+                  fill
+                  sizes="96px"
                   className="np-cover-img"
                   decoding="async"
                   loading="lazy"
+                  unoptimized={!isSpotifyImageUrl(fan.imageUrl)}
                   onError={() => markImageFailed(fan.imageUrl)}
                 />
               </div>
@@ -382,12 +388,14 @@ export function NowPlayingCard() {
           ))}
           <div className="np-face">
             {showImg && display.imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <Image
                 src={display.imageUrl}
                 alt=""
+                fill
+                sizes="(max-width: 767px) 160px, 180px"
                 className="np-cover-img"
                 decoding="async"
+                unoptimized={!isSpotifyImageUrl(display.imageUrl)}
                 onError={() => markImageFailed(display.imageUrl!)}
               />
             ) : display.customAlbum ? (

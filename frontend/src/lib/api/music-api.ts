@@ -165,3 +165,12 @@ export function isValidImageUrl(url: string | null | undefined): url is string {
   if (!url) return false;
   return url.startsWith("https://") || url.startsWith("http://") || url.startsWith("/");
 }
+
+export function isSpotifyImageUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && parsed.hostname === "i.scdn.co" && parsed.pathname.startsWith("/image/");
+  } catch {
+    return false;
+  }
+}

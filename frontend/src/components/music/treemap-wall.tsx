@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import Image from "next/image";
 import {
   ArrowUpRight,
   Disc3,
@@ -45,6 +46,7 @@ import {
   fetchRecentArtists,
   fetchRecentTracks,
   fetchTrackPreview,
+  isSpotifyImageUrl,
   isValidImageUrl,
   type RecentAlbum,
   type RecentArtist,
@@ -216,22 +218,25 @@ export function TreemapWall() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
+    Promise.allSettled([
       fetchRecentTracks(24, controller.signal),
       fetchRecentAlbums(20, controller.signal),
       fetchRecentArtists(20, controller.signal),
     ])
-      .then(([recentData, albumData, artistData]) => {
+      .then(([recentRes, albumRes, artistRes]) => {
         if (controller.signal.aborted) return;
-        setTracks(recentData);
-        setAlbums(albumData);
-        setArtists(artistData);
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (isAbortError(err)) return;
-        setLoadError(toLoadError(err));
+
+        let firstErr: unknown = null;
+        if (recentRes.status === "fulfilled") setTracks(recentRes.value);
+        else if (!isAbortError(recentRes.reason)) firstErr ??= recentRes.reason;
+
+        if (albumRes.status === "fulfilled") setAlbums(albumRes.value);
+        else if (!isAbortError(albumRes.reason)) firstErr ??= albumRes.reason;
+
+        if (artistRes.status === "fulfilled") setArtists(artistRes.value);
+        else if (!isAbortError(artistRes.reason)) firstErr ??= artistRes.reason;
+
+        setLoadError(firstErr ? toLoadError(firstErr) : null);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -364,16 +369,24 @@ export function TreemapWall() {
   }, []);
 
   const renderRealArt = useCallback(
-    (url: string | null, label: string) => {
+    (
+      url: string | null,
+      label: string,
+      sizes = "(max-width: 767px) 45vw, (max-width: 1280px) 33vw, 25vw",
+      priority = false
+    ) => {
       if (isValidImageUrl(url) && !failedImages[url]) {
         return (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          <Image
             src={url}
             alt=""
+            fill
+            sizes={sizes}
             className="fm-img"
             decoding="async"
-            loading="lazy"
+            priority={priority}
+            loading={priority ? undefined : "lazy"}
+            unoptimized={!isSpotifyImageUrl(url)}
             onError={() => markImageFailed(url)}
           />
         );
@@ -454,7 +467,7 @@ export function TreemapWall() {
         meta: formatRelativeTime(ar.last_played_at),
         weight: recencyWeight(idx),
         imageUrl: isValidImageUrl(ar.image_url) ? ar.image_url : null,
-        art: renderRealArt(ar.image_url, ar.name),
+        art: renderRealArt(ar.image_url, ar.name, undefined, idx < 4),
         modalSub: `Last played ${formatRelativeTime(ar.last_played_at)}`,
         previewTrackId: ar.preview_track_id || null,
         spotifyUrl:
@@ -474,7 +487,7 @@ export function TreemapWall() {
         meta: formatRelativeTime(al.last_played_at),
         weight: recencyWeight(idx),
         imageUrl: isValidImageUrl(al.image_url) ? al.image_url : null,
-        art: renderRealArt(al.image_url, al.name),
+        art: renderRealArt(al.image_url, al.name, undefined, idx < 4),
         modalSub: `${al.artist_name} · ${formatRelativeTime(al.last_played_at)}`,
         previewTrackId: al.preview_track_id || null,
         spotifyUrl:
@@ -493,7 +506,7 @@ export function TreemapWall() {
       meta: formatRelativeTime(t.played_at),
       weight: recencyWeight(idx),
       imageUrl: isValidImageUrl(t.image_url) ? t.image_url : null,
-      art: renderRealArt(t.image_url, t.name),
+      art: renderRealArt(t.image_url, t.name, undefined, idx < 4),
       modalSub: `${t.artist_name} · ${formatRelativeTime(t.played_at)}`,
       previewTrackId: t.track_id,
       spotifyUrl:
@@ -950,7 +963,11 @@ export function TreemapWall() {
                 animationsEnabled ? SPOTLIGHT_SPRING : { duration: 0 }
               }
             >
-              <div className="fm-spotlight-art">{focused.art}</div>
+              <div className="fm-spotlight-art">
+                {focused.imageUrl
+                  ? renderRealArt(focused.imageUrl, focused.title, "(max-width: 767px) 80vw, 480px")
+                  : focused.art}
+              </div>
               <div className="fm-spotlight-scrim" />
               <div className="fm-spotlight-top">
                 <span className="fm-spotlight-badge">#{focused.rank}</span>
@@ -993,7 +1010,9 @@ export function TreemapWall() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="fm-modal-art" aria-hidden="true">
-              {selected.art}
+              {selected.imageUrl
+                ? renderRealArt(selected.imageUrl, selected.title, "(max-width: 767px) 90vw, 480px")
+                : selected.art}
             </div>
             <div className="fm-modal-panel">
               <div className="fm-modal-head">
