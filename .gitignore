@@ -30,3 +30,5 @@ Thumbs.db
 *.sqlite
 *.db-shm
 *.db-wal
+
+audit-report.md
