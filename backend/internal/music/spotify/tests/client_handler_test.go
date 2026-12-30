@@ -33,9 +33,13 @@ func newSSERecorder() *sseRecorder {
 	}
 }
 
-func (r *sseRecorder) Header() http.Header         { return r.header }
-func (r *sseRecorder) WriteHeader(int)             {}
-func (r *sseRecorder) Write(p []byte) (int, error) { r.mu.Lock(); defer r.mu.Unlock(); return r.body.Write(p) }
+func (r *sseRecorder) Header() http.Header { return r.header }
+func (r *sseRecorder) WriteHeader(int)     {}
+func (r *sseRecorder) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.body.Write(p)
+}
 func (r *sseRecorder) Flush() {
 	select {
 	case r.flushed <- struct{}{}:

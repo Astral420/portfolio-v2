@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	apiBaseURL            = "https://api.spotify.com/v1"
-	defaultRetryAfter     = 30 * time.Second
+	apiBaseURL        = "https://api.spotify.com/v1"
+	defaultRetryAfter = 30 * time.Second
 )
 
 // RateLimitError is returned when Spotify responds with HTTP 429.

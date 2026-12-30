@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,14 +22,44 @@ import (
 )
 
 const (
-	loginSecretHeader   = "X-Admin-Secret"
-	nowPlayingPoll      = 10 * time.Second
-	sseKeepAlive        = 25 * time.Second
-	defaultMaxSSE       = 100
-	defaultPreviewLimit = 60
-	defaultPreviewWin   = time.Minute
-	previewFetchTimeout = 10 * time.Second
+	loginSecretHeader     = "X-Admin-Secret"
+	maxLoginFormBytes     = 4096
+	defaultLoginLimit     = 5
+	defaultLoginWin       = time.Minute
+	nowPlayingPoll        = 10 * time.Second
+	sseKeepAlive          = 25 * time.Second
+	defaultMaxSSE         = 100
+	defaultMaxSSELifetime = 15 * time.Minute
+	defaultPreviewLimit   = 60
+	defaultPreviewWin     = time.Minute
+	previewFetchTimeout   = 10 * time.Second
 )
+
+const loginFormHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spotify Authorization</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #111; color: #f5f5f5; }
+  form { width: min(320px, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid #333; border-radius: 8px; background: #1a1a1a; }
+  h1 { margin: 0 0 1rem; font-size: 1.1rem; font-weight: 600; }
+  label { display: block; margin-bottom: 0.4rem; font-size: 0.875rem; color: #ccc; }
+  input { width: 100%; box-sizing: border-box; padding: 0.6rem 0.7rem; border: 1px solid #444; border-radius: 6px; background: #111; color: #fff; font-size: 0.95rem; }
+  button { width: 100%; margin-top: 1rem; padding: 0.65rem; border: 0; border-radius: 6px; background: #1db954; color: #000; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<form method="post" action="/music/login">
+  <h1>Spotify Re-Authorization</h1>
+  <label for="secret">Admin secret</label>
+  <input id="secret" type="password" name="secret" required autocomplete="off" autofocus>
+  <button type="submit">Continue to Spotify</button>
+</form>
+</body>
+</html>
+`
 
 var errSavePreview = errors.New("failed to save preview")
 
@@ -41,6 +72,8 @@ type Handler struct {
 	logger         *slog.Logger
 	shutdownCtx    context.Context
 	sseGuard       *httpx.SSEGuard
+	maxSSELifetime time.Duration
+	loginLimiter   *httpx.RateLimiter
 	previewLimiter *httpx.RateLimiter
 	previewSF      singleflight.Group
 
@@ -65,6 +98,8 @@ func NewHandler(queries *database.Queries, auth *Auth, client *Client, previews 
 		loginSecret:    loginSecret,
 		shutdownCtx:    context.Background(),
 		sseGuard:       httpx.NewSSEGuard(defaultMaxSSE),
+		maxSSELifetime: defaultMaxSSELifetime,
+		loginLimiter:   httpx.NewRateLimiter(defaultLoginLimit, defaultLoginWin),
 		previewLimiter: httpx.NewRateLimiter(defaultPreviewLimit, defaultPreviewWin),
 		npSubs:         make(map[chan []byte]struct{}),
 	}
@@ -84,6 +119,14 @@ func (h *Handler) SetSSEGuard(guard *httpx.SSEGuard) {
 	h.sseGuard = guard
 }
 
+func (h *Handler) SetMaxSSELifetime(d time.Duration) {
+	h.maxSSELifetime = d
+}
+
+func (h *Handler) SetLoginLimiter(limiter *httpx.RateLimiter) {
+	h.loginLimiter = limiter
+}
+
 func (h *Handler) SetPreviewLimiter(limiter *httpx.RateLimiter) {
 	h.previewLimiter = limiter
 }
@@ -101,7 +144,8 @@ func (h *Handler) log() *slog.Logger {
 }
 
 func (h *Handler) MusicRouter(r chi.Router) {
-	r.Get("/login", h.login)
+	r.With(h.loginLimiter.Middleware).Get("/login", h.login)
+	r.With(h.loginLimiter.Middleware).Post("/login", h.loginPost)
 	r.Get("/callback", h.callback)
 	r.Get("/recent", h.recent)
 	r.Get("/albums", h.albums)
@@ -109,21 +153,19 @@ func (h *Handler) MusicRouter(r chi.Router) {
 	r.With(h.previewLimiter.Middleware).Get("/tracks/{trackID}/preview", h.preview)
 }
 
-func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
-	provided := r.Header.Get(loginSecretHeader)
-	if h.loginSecret == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(h.loginSecret)) != 1 {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
+func (h *Handler) validLoginSecret(provided string) bool {
+	return h.loginSecret != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(h.loginSecret)) == 1
+}
 
-	if !h.auth.Configured() {
-		http.Error(w, "spotify auth is not configured", http.StatusServiceUnavailable)
+func (h *Handler) beginOAuthRedirect(w http.ResponseWriter, r *http.Request, redirectStatus int) {
+	if h.auth == nil || !h.auth.Configured() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "spotify auth is not configured")
 		return
 	}
 
 	state, err := generateState()
 	if err != nil {
-		http.Error(w, "failed to generate oauth state", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to generate oauth state")
 		return
 	}
 
@@ -137,10 +179,63 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	http.Redirect(w, r, h.auth.AuthURL(state), http.StatusFound)
+	http.Redirect(w, r, h.auth.AuthURL(state), redirectStatus)
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	if len(r.Header.Values(loginSecretHeader)) > 0 {
+		if !h.validLoginSecret(r.Header.Get(loginSecretHeader)) {
+			httpx.WriteError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		h.beginOAuthRedirect(w, r, http.StatusFound)
+		return
+	}
+
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(loginFormHTML))
+		return
+	}
+
+	httpx.WriteError(w, http.StatusForbidden, "forbidden")
+}
+
+func (h *Handler) loginPost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxLoginFormBytes)
+	defer r.Body.Close()
+
+	if err := r.ParseForm(); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		httpx.WriteError(w, http.StatusBadRequest, "invalid form body")
+		return
+	}
+
+	provided := r.PostFormValue("secret")
+	if provided == "" {
+		provided = r.Header.Get(loginSecretHeader)
+	}
+	if !h.validLoginSecret(provided) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	h.beginOAuthRedirect(w, r, http.StatusSeeOther)
 }
 
 func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
+	if h.auth == nil || !h.auth.Configured() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "spotify auth is not configured")
+		return
+	}
+
 	cookie, err := r.Cookie(stateCookie)
 
 	// Always clear the single-use state cookie after the callback arrives.
@@ -156,24 +251,24 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 
 	state := r.URL.Query().Get("state")
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
-		http.Error(w, "invalid oauth state", http.StatusBadRequest)
+		httpx.WriteError(w, http.StatusBadRequest, "invalid oauth state")
 		return
 	}
 
 	if oauthErr := r.URL.Query().Get("error"); oauthErr != "" {
-		http.Error(w, "spotify authorization denied", http.StatusBadRequest)
+		httpx.WriteError(w, http.StatusBadRequest, "spotify authorization denied")
 		return
 	}
 
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "missing authorization code", http.StatusBadRequest)
+		httpx.WriteError(w, http.StatusBadRequest, "missing authorization code")
 		return
 	}
 
 	if err := h.auth.Exchange(r.Context(), code); err != nil {
 		h.log().Warn("spotify oauth code exchange failed", "err", err)
-		http.Error(w, "failed to exchange authorization code", http.StatusBadGateway)
+		httpx.WriteError(w, http.StatusBadGateway, "failed to exchange authorization code")
 		return
 	}
 
@@ -186,14 +281,21 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) NowPlayingSSE(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	if !h.sseGuard.Acquire() {
+	ip := httpx.ClientIP(r)
+	allowed, perClient := h.sseGuard.AcquireClient(ip)
+	if !allowed {
+		if perClient {
+			w.Header().Set("Retry-After", "5")
+			httpx.WriteError(w, http.StatusTooManyRequests, "too many active connections for client")
+			return
+		}
 		httpx.WriteError(w, http.StatusServiceUnavailable, "too many active connections")
 		return
 	}
-	defer h.sseGuard.Release()
+	defer h.sseGuard.ReleaseClient(ip)
 
 	httpx.SetSSEHeaders(w)
 
@@ -212,11 +314,20 @@ func (h *Handler) NowPlayingSSE(w http.ResponseWriter, r *http.Request) {
 	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
 
+	var lifetimeCh <-chan time.Time
+	if h.maxSSELifetime > 0 {
+		timer := time.NewTimer(h.maxSSELifetime)
+		defer timer.Stop()
+		lifetimeCh = timer.C
+	}
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-h.shutdownCtx.Done():
+			return
+		case <-lifetimeCh:
 			return
 		case payload := <-ch:
 			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
@@ -455,7 +566,7 @@ func (h *Handler) recent(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentlyPlayed(r.Context(), parseLimit(r, 24))
 	if err != nil {
 		h.log().Error("failed to list recently played tracks", "err", err)
-		http.Error(w, "failed to load recently played", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load recently played")
 		return
 	}
 
@@ -487,7 +598,7 @@ func (h *Handler) albums(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentAlbums(r.Context(), parseLimit(r, 20))
 	if err != nil {
 		h.log().Error("failed to list recent albums", "err", err)
-		http.Error(w, "failed to load recent albums", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load recent albums")
 		return
 	}
 
@@ -519,7 +630,7 @@ func (h *Handler) artists(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.queries.ListRecentArtists(r.Context(), parseLimit(r, 20))
 	if err != nil {
 		h.log().Error("failed to list recent artists", "err", err)
-		http.Error(w, "failed to load recent artists", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load recent artists")
 		return
 	}
 
@@ -548,11 +659,11 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	track, err := h.queries.GetTrack(r.Context(), trackID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "track not found", http.StatusNotFound)
+			httpx.WriteError(w, http.StatusNotFound, "track not found")
 			return
 		}
 		h.log().Error("failed to load track for preview", "track_id", trackID, "err", err)
-		http.Error(w, "failed to load track", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load track")
 		return
 	}
 
@@ -567,7 +678,7 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.previews == nil {
-		http.Error(w, "preview provider not configured", http.StatusServiceUnavailable)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "preview provider not configured")
 		return
 	}
 
@@ -609,10 +720,10 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, errSavePreview) {
-			http.Error(w, "failed to save preview", http.StatusInternalServerError)
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to save preview")
 			return
 		}
-		http.Error(w, "failed to fetch preview", http.StatusBadGateway)
+		httpx.WriteError(w, http.StatusBadGateway, "failed to fetch preview")
 		return
 	}
 
