@@ -7,7 +7,11 @@ import { animate } from "framer-motion";
 import { FolderOpen, Home, Moon, Sun, User } from "lucide-react";
 import { siSpotify } from "simple-icons";
 import { useNavigationMotion } from "@/components/layout/motion-provider";
-import { NAV_BOUNCE_SPRING, NAV_SETTLED_EVENT } from "@/lib/utils/motion";
+import {
+  DESKTOP_MEDIA_QUERY,
+  NAV_BOUNCE_SPRING,
+  NAV_SETTLED_EVENT,
+} from "@/lib/utils/motion";
 
 function SpotifyIcon({ className }: { className?: string; strokeWidth?: number }) {
   return (
@@ -108,7 +112,8 @@ export function NavPill({
     };
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!document.startViewTransition || reducedMotion) {
+    const isDesktop = window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+    if (!document.startViewTransition || !isDesktop || reducedMotion) {
       apply();
       return;
     }
