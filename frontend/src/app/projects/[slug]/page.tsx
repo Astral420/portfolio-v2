@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, CalendarDays, ChevronDown, FolderGit2 } from "lucide-react";
@@ -15,6 +16,33 @@ import { ProjectMock } from "@/components/projects/mocks";
 import { getProject, projects, tocFor } from "@/lib/data/projects";
 
 export const instant = false;
+
+const INLINE_LINK_RE = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g;
+
+function renderInlineLinks(text: string): ReactNode {
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(INLINE_LINK_RE)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      parts.push(text.slice(lastIndex, start));
+    }
+    const [, label, url] = match;
+    parts.push(
+      <a key={`${url}-${start}`} href={url} target="_blank" rel="noreferrer">
+        {label}
+      </a>
+    );
+    lastIndex = start + match[0].length;
+  }
+
+  if (lastIndex === 0) return text;
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
 
 export function generateStaticParams() {
   return projects.map((p) => ({ slug: p.slug }));
@@ -179,7 +207,7 @@ export default async function CaseStudyPage({
                 )}
 
                 {section.body?.map((paragraph, j) => (
-                  <p key={j}>{paragraph}</p>
+                  <p key={j}>{renderInlineLinks(paragraph)}</p>
                 ))}
 
                 {section.table && (
@@ -230,7 +258,7 @@ export default async function CaseStudyPage({
                 {section.list && (
                   <ul>
                     {section.list.map((item, j) => (
-                      <li key={j}>{item}</li>
+                      <li key={j}>{renderInlineLinks(item)}</li>
                     ))}
                   </ul>
                 )}

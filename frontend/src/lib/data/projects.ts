@@ -220,7 +220,7 @@ export const projects: Project[] = [
         level: 2,
         body: [
           "Portfolio v2 is my personal developer site and case study archive, split into a Next.js 16 frontend and a standalone Go + SQLite backend. Instead of serving mock widgets on a static page, it powers live Spotify playback with hover audio previews, a real-time message board, a cached GitHub contribution chart, and a squarified music treemap wall.",
-          "The frontend leans into a compact bento collage inspired by the ruu.by design language, with dual color schemes, restrained motion choreography, and theme-aware inline SVG diagrams shared between cards and case study pages.",
+          "The frontend leans into a compact bento collage heavily inspired by [ruu.by](https://ruu.by) and [ana.sh](https://ana.sh), adapted with my own visual palette, layout choices, motion choreography, and theme-aware inline SVG diagrams shared between cards and case study pages.",
         ],
       },
       {
@@ -230,6 +230,21 @@ export const projects: Project[] = [
         body: [
           "Coming from backend work in Python, PHP, and Node.js, I wanted a real project to learn Go idioms—context cancellation, mutex boundaries, singleflight request coalescing, graceful shutdown, and sqlc—without inventing a toy TODO API.",
           "At the same time, backend-focused developers often treat frontend as an afterthought. Rebuilding the portfolio gave me a place to practice frontend taste: fluid typography scaling, light/dark token discipline, loading-state timing that avoids spinner flicker, and subtle interactive details that still respect reduced-motion preferences.",
+        ],
+      },
+      {
+        id: "design-inspirations",
+        heading: "Inspirations and twists",
+        level: 2,
+        body: [
+          "Rather than starting from a generic résumé template, I drew heavy inspiration from two personal sites I admire—[ruu.by](https://ruu.by) and [ana.sh](https://ana.sh)—and reshaped their ideas around how I want to present engineering work.",
+          "From [ruu.by](https://ruu.by), I borrowed the dense single-screen 3-column bento frame, notched top tab bar, subtle charcoal borders, Figtree typography, ASCII-accented bio panel, setup list, guestbook message board, GitHub contribution grid, structured case study layout with expandable Repositories and a right-rail table of contents, and the squarified music treemap wall. From [ana.sh](https://ana.sh), I pulled the warmer, playful side of personal sites—tactile card rhythm, atmospheric album-art glow on the now-playing card, and treating everyday tools and personal taste as part of the experience instead of hiding them behind formal copy.",
+        ],
+        list: [
+          "Palette and theme reveal: swapped [ruu.by](https://ruu.by)'s red and [ana.sh](https://ana.sh)'s purple accents for coral orange in dark mode and cool linen with UNC blue in light mode, paired with a circular View Transitions reveal on desktop only.",
+          "Focused surface area: turned the center Projects slot into a multi-card collage with subtle pointer tilt rather than a carousel, and trimmed navigation down to Home, About, Spotify, and Projects (skipping the blog, interactive map, and command bar).",
+          "Custom Go + Spotify/Deezer stack: replaced third-party scrobble widgets with my own Go backend, SQLite history, demand-driven SSE stream, and desktop hover audio previews backed by Deezer's 30-second previews.",
+          "Interactive polish: added a typewriter prompt flow and SSE reconnect catch-up on the message board, fanned recent album art on the now-playing card, and theme-aware inline React SVG diagrams so case study visuals stay crisp in both themes.",
         ],
       },
       {
