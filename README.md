@@ -59,27 +59,32 @@ flowchart LR
 
 ```text
 portfolio-v2/
+├── .github/workflows/
+│   └── deploy-backend.yml          # Test & deploy Go ARM64 binary to OCI
 ├── backend/
 │   ├── cmd/server/main.go          # Server wiring, split timeouts, graceful shutdown
 │   ├── sqlc.yml                    # sqlc configuration for SQLite
 │   ├── .env.example                # Backend environment template
 │   └── internal/
 │       ├── config/                 # Env loading & defaults
-│       ├── database/               # Embedded schema, WAL pragmas, sqlc queries
+│       ├── database/
+│       │   └── migrations/         # Versioned SQLite migrations (PRAGMA user_version)
 │       ├── github/                 # GraphQL client, TTL cache, singleflight handler
 │       ├── httpx/                  # JSON helpers, RateLimiter, SSEGuard, write deadlines
-│       ├── messageboard/           # Cursor-paginated REST + SSE fan-out
+│       ├── messageboard/           # Cursor-paginated REST, SSE, censor.go, validate.go
 │       └── music/
 │           ├── deezer/             # ISRC + search preview lookup
 │           └── spotify/            # OAuth2, sync worker, demand-driven SSE poller
 ├── frontend/
 │   ├── next.config.ts              # Next.js 16 configuration
+│   ├── tests/                      # Node test runner unit tests
 │   └── src/
 │       ├── app/                    # App Router pages & /api/* BFF proxy routes
 │       ├── components/             # Domain-grouped UI (cards, music, projects, layout)
 │       └── lib/                    # API clients, server proxies, data, hooks, motion
 └── docs/
     ├── api.md                      # Backend API overview
+    ├── deployment.md               # Production deployment guide (OCI + Caddy + Vercel)
     ├── openapi.yaml                # OpenAPI 3.1 specification
     ├── messageboard-api.md         # Message board endpoints & SSE contract
     ├── music-api.md                # Music endpoints, OAuth, preview caching
@@ -125,7 +130,7 @@ Open `http://localhost:3000`. By default, the Next.js BFF proxies requests to `h
 
 ### 3. Authorize Spotify (optional)
 
-With `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `MUSIC_LOGIN_SECRET` configured in `backend/.env`, visit or request `GET /music/login` with the `X-Admin-Secret` header matching `MUSIC_LOGIN_SECRET` (for example, follow the redirect in a browser session or inspect the `Location` header via `curl -i -H "X-Admin-Secret: <secret>" http://127.0.0.1:8080/music/login`). After authorization, the refresh token is stored in the `spotify_auth` SQLite table and rotated automatically.
+With `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `MUSIC_LOGIN_SECRET` configured in `backend/.env`, open `http://127.0.0.1:8080/music/login` in a browser and submit your `MUSIC_LOGIN_SECRET` via the password form (`POST /music/login`). That sets the single-use `HttpOnly`/`SameSite=Lax` `spotify_oauth_state` cookie directly in the browser and redirects (`303`) to Spotify so the callback succeeds seamlessly. Programmatic callers can still use `GET /music/login` with the `X-Admin-Secret` header. After authorization, the refresh token is stored in the `spotify_auth` SQLite table and rotated automatically.
 
 ## Environment Variables
 
@@ -133,13 +138,18 @@ With `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `APP_ENV` | `development` | Set to `production` to fail fast on weak secrets, non-HTTPS Spotify redirect URI, or wildcard/local CORS origins |
 | `ADDR` | `:8080` | HTTP listen address |
-| `DATABASE_PATH` | `data/portfolio.db` | SQLite file path (WAL mode, embedded schema) |
+| `DATABASE_PATH` | `data/portfolio.db` | SQLite file path (WAL mode, versioned `PRAGMA user_version` migrations, `0700`/`0600` perms) |
+| `BFF_SHARED_SECRET` | — | Shared secret authenticating `X-Client-IP` forwarded by the Next.js BFF (min 32 chars in production) |
+| `TRUST_LOOPBACK_REAL_IP` | `false` | Trust `X-Real-IP` from loopback reverse proxies (e.g. Caddy) for direct browser SSE streams |
+| `MESSAGES_DISABLED` | `false` | Kill switch that makes `POST /messages` return `503` while keeping reads open |
+| `CENSORED_WORDS_PATH` | *(embedded list)* | Optional path to a custom newline-delimited `.txt` profanity/blocklist file |
 | `SPOTIFY_CLIENT_ID` | — | Spotify application client ID |
 | `SPOTIFY_CLIENT_SECRET` | — | Spotify application client secret |
 | `SPOTIFY_REDIRECT_URI` | `http://127.0.0.1:8080/music/callback` | Registered Spotify OAuth callback URL |
 | `SPOTIFY_SCOPES` | `user-read-recently-played user-read-currently-playing` | Space-separated OAuth scopes |
-| `MUSIC_LOGIN_SECRET` | — | Required `X-Admin-Secret` header value for `/music/login` |
+| `MUSIC_LOGIN_SECRET` | — | Admin secret for `/music/login` and `DELETE /messages/{id}` (min 32 chars in production) |
 | `GITHUB_TOKEN` | — | GitHub token for the GraphQL contributions query |
 | `GITHUB_USERNAME` | `Astral420` | GitHub username to fetch contributions for |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated allowed CORS origins |
@@ -148,9 +158,13 @@ With `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `API_BASE_URL` | `http://127.0.0.1:8080` | Base URL for the Go backend proxy |
+| `API_BASE_URL` | `http://127.0.0.1:8080` *(dev only)* | Base URL for the Go backend proxy (required when `NODE_ENV=production`) |
+| `BFF_SHARED_SECRET` | — | Must match the backend's `BFF_SHARED_SECRET` so forwarded client IPs are trusted |
 | `MESSAGES_API_BASE_URL` | `API_BASE_URL` | Optional override for `/api/messages*` |
 | `MUSIC_API_BASE_URL` | `API_BASE_URL` | Optional override for `/api/music*` |
+| `GITHUB_API_BASE_URL` | `API_BASE_URL` | Optional override for `/api/github/contributions` |
+| `NEXT_PUBLIC_SSE_BASE_URL` | *(same-origin)* | Optional direct backend origin for browser SSE streams (e.g. `https://api.rogcore.is-a.dev`) |
+| `NEXT_PUBLIC_SITE_URL` | `https://rogerdy.dev` | Canonical site origin for OpenGraph, `robots.txt`, and `sitemap.xml` |
 
 ## Testing & Verification
 
@@ -161,10 +175,11 @@ cd backend
 go test ./...
 ```
 
-Run frontend lint and production build:
+Run frontend tests, lint, and production build:
 
 ```bash
 cd frontend
+npm test
 npm run lint
 npm run build
 ```
@@ -172,6 +187,7 @@ npm run build
 ## Documentation
 
 - [Backend API overview](docs/api.md)
+- [Deployment guide](docs/deployment.md)
 - [OpenAPI 3.1 spec](docs/openapi.yaml)
 - [Message Board API](docs/messageboard-api.md)
 - [Music API](docs/music-api.md)
@@ -182,5 +198,5 @@ npm run build
 
 - In-memory rate limiting, SSE subscriber fan-out, and GitHub caching assume a single Go process.
 - SQLite uses `db.SetMaxOpenConns(1)` to avoid in-process `SQLITE_BUSY` write contention, trading write concurrency for simplicity on personal-site traffic.
-- The message board is rate-limited per IP and payload-capped, with no moderation queue or CAPTCHA yet.
+- The message board includes rate limiting, a send-button cooldown, Unicode validation, word censoring, a read-only kill switch (`MESSAGES_DISABLED`), and admin soft-moderation (`DELETE /messages/{id}`), with no CAPTCHA or automated moderation queue.
 - Track audio previews depend on Deezer catalog availability and short-lived signed URLs.

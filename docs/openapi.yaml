@@ -94,8 +94,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Database write error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Message board posting disabled (MESSAGES_DISABLED=true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /messages/{id}:
+    delete:
+      tags: [Messages]
+      summary: Soft-hide a message (admin moderation)
+      security:
+        - AdminSecret: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "204":
+          description: Message hidden and `event: delete` broadcast over SSE
+        "400":
+          description: Invalid message ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing or invalid X-Admin-Secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Message not found or already hidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
           content:
             application/json:
               schema:
@@ -146,8 +200,76 @@ paths:
                 example: spotify_oauth_state=...; Path=/music; Max-Age=600; HttpOnly; SameSite=Lax
         "403":
           description: Missing/invalid X-Admin-Secret or MUSIC_LOGIN_SECRET unset
+        "429":
+          description: Rate limit exceeded (5 req/min per client IP)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "503":
           description: Spotify OAuth credentials not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [Music Auth]
+      summary: Start Spotify OAuth authorization flow from browser form
+      description: >
+        Rate-limited at 5 req/min per client IP. Accepts form field `secret`
+        (application/x-www-form-urlencoded) or X-Admin-Secret header, sets the
+        HttpOnly spotify_oauth_state cookie, and redirects (303) to Spotify.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [secret]
+              properties:
+                secret:
+                  type: string
+      responses:
+        "303":
+          description: Redirect to Spotify authorization page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+            Set-Cookie:
+              schema:
+                type: string
+        "400":
+          description: Invalid form payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing/invalid secret or MUSIC_LOGIN_SECRET unset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Request body too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded (5 req/min per client IP)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Spotify OAuth credentials not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /music/callback:
     get:

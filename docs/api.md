@@ -8,15 +8,15 @@ Default local address: `http://127.0.0.1:8080`.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `ADDR` | `:8080` | HTTP listen address |
-| `DATABASE_PATH` | `data/portfolio.db` | SQLite path (WAL mode, embedded schema applied on open) |
+| `DATABASE_PATH` | `data/portfolio.db` | SQLite path (WAL mode, versioned `PRAGMA user_version` migrations, `0700`/`0600` perms) |
 
 Feature-specific environment variables are listed in each API doc below.
 
 ## General Conventions
 - **JSON responses:** Endpoints returning structured data respond with `Content-Type: application/json`.
-- **Error format:** Errors return `{"error":"<message>"}` (some legacy music auth/error paths return plain text via `http.Error`).
+- **Error format:** All endpoints return JSON errors in the shape `{"error":"<message>"}`.
 - **Pagination:** List endpoints accept `?limit=<n>` clamped to `1..100` (see individual docs for defaults and cursors).
-- **SSE streams:** Long-lived `text/event-stream` endpoints are mounted outside `middleware.Timeout(60s)`, clear the per-request write deadline, send `X-Accel-Buffering: no`, and emit `: keepalive` comments every `25s`.
+- **SSE streams:** Long-lived `text/event-stream` endpoints are mounted outside `middleware.Timeout(25s)`, clear the per-request write deadline, send `X-Accel-Buffering: no`, enforce per-client/global caps and a 15m max lifetime, and emit `: keepalive` comments every `25s`.
 
 ## Endpoints Overview
 
@@ -26,6 +26,6 @@ Feature-specific environment variables are listed in each API doc below.
 ### APIs
 | Domain | Routes | Docs |
 | --- | --- | --- |
-| **Message Board** | `GET /messages`, `POST /messages`, `GET /messages/stream` | [`docs/messageboard-api.md`](./messageboard-api.md) |
-| **Music** | `GET /music/login`, `GET /music/callback`, `GET /music/now-playing`, `GET /music/recent`, `GET /music/albums`, `GET /music/artists`, `GET /music/tracks/{trackID}/preview` | [`docs/music-api.md`](./music-api.md) |
+| **Message Board** | `GET /messages`, `POST /messages`, `DELETE /messages/{id}`, `GET /messages/stream` | [`docs/messageboard-api.md`](./messageboard-api.md) |
+| **Music** | `GET /music/login`, `POST /music/login`, `GET /music/callback`, `GET /music/now-playing`, `GET /music/recent`, `GET /music/albums`, `GET /music/artists`, `GET /music/tracks/{trackID}/preview` | [`docs/music-api.md`](./music-api.md) |
 | **GitHub** | `GET /contributions` | [`docs/github-api.md`](./github-api.md) |

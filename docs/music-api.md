@@ -14,13 +14,18 @@ Standalone OpenAPI spec lives at [`docs/openapi.yaml`](./openapi.yaml). General 
 ## Endpoints
 
 ### Auth
-- **`GET /music/login`**
-  - Requires header `X-Admin-Secret: <MUSIC_LOGIN_SECRET>` (`403` if missing, wrong, or unset).
-  - Returns `503` if Spotify OAuth credentials aren't configured.
-  - Sets single-use `HttpOnly`, `SameSite=Lax` cookie `spotify_oauth_state` (`Secure` automatically when `SPOTIFY_REDIRECT_URI` uses `https://`) and redirects (`302`) to Spotify.
+- **`GET /music/login`** *(rate-limited: 5 req/min per client IP)*
+  - With header `X-Admin-Secret: <MUSIC_LOGIN_SECRET>`: validates constant-time and redirects (`302`) to Spotify.
+  - Without `X-Admin-Secret` and with `Accept: text/html`: serves a minimal password form (`Cache-Control: no-store`) that submits `POST /music/login` so the browser receives the state cookie directly.
+  - Otherwise: returns `403` JSON (`{"error":"forbidden"}`).
+  - Returns `503` JSON if Spotify OAuth credentials aren't configured.
+- **`POST /music/login`** *(rate-limited: 5 req/min per client IP)*
+  - Accepts `application/x-www-form-urlencoded` body `secret=<MUSIC_LOGIN_SECRET>` (or `X-Admin-Secret` header), capped at 4096 bytes.
+  - Sets single-use `HttpOnly`, `SameSite=Lax` cookie `spotify_oauth_state` (`Secure` automatically when `SPOTIFY_REDIRECT_URI` uses `https://`) and redirects (`303 See Other`) to Spotify.
 - **`GET /music/callback?code=...&state=...`**
   - Clears `spotify_oauth_state`, validates `state` with constant-time comparison, exchanges `code` for tokens, and stores `refresh_token` server-side in SQLite (`spotify_auth` row `id = 1`).
-  - Returns `200 spotify authorized`, `400` on invalid state / denied / missing code, or `502` on token exchange error.
+  - Returns `200 spotify authorized`, `400` JSON on invalid state / denied / missing code, `502` JSON on token exchange error, or `503` JSON if auth isn't configured.
+  - Request logs redact `code`, `state`, `secret`, and `token` query parameters.
 
 ### Now Playing (SSE)
 - **`GET /music/now-playing`**
@@ -52,7 +57,9 @@ Standalone OpenAPI spec lives at [`docs/openapi.yaml`](./openapi.yaml). General 
 - **Deezer preview URL worker:** runs in parallel on startup and every **7 days** (weekly) to drain tracks where `expires_at <= now` in batches of 100 (using Deezer's signed `hdnea=exp` minus 60s when found, 15m fallback if unsigned, and 24h retry when missing). Stops early if a batch makes zero progress during a Deezer outage. On-demand `/music/tracks/{trackID}/preview` and `now-playing` always refresh expired signed URLs immediately.
 
 ## Example: Trigger OAuth login
+Open `http://127.0.0.1:8080/music/login` in a browser and submit your `MUSIC_LOGIN_SECRET` in the form (sets the `spotify_oauth_state` cookie directly in the browser and redirects `303` to Spotify).
+
+For API-only inspection:
 ```sh
 curl -i -H "X-Admin-Secret: $MUSIC_LOGIN_SECRET" http://127.0.0.1:8080/music/login
 ```
-Open the returned `Location` header URL in your browser (note: cookies won't persist from `curl` to browser, so for browser auth use a browser header extension or proxy that attaches `X-Admin-Secret`).

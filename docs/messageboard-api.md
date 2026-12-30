@@ -3,7 +3,7 @@
 Standalone OpenAPI spec lives at [`docs/openapi.yaml`](./openapi.yaml).
 
 ## Schema
-Stored in SQLite (`messages` table in `backend/internal/database/migrations/schema.sql`):
+Stored in SQLite (`messages` table in `backend/internal/database/migrations/`):
 
 | Column | Type | Constraints |
 | --- | --- | --- |
@@ -11,8 +11,9 @@ Stored in SQLite (`messages` table in `backend/internal/database/migrations/sche
 | `name` | `TEXT` | Nullable, `CHECK (length(name) <= 30)` |
 | `message_body` | `TEXT` | `NOT NULL`, `CHECK (length(message_body) <= 255)` |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (datetime('now'))` |
+| `hidden` | `INTEGER` | `NOT NULL DEFAULT 0` (soft-moderation flag; added by migration `002_messages_hidden.sql`) |
 
-> Existing SQLite databases created before `name` became nullable must rebuild the `messages` table because `CREATE TABLE IF NOT EXISTS` does not alter existing tables.
+> Migrations are tracked via `PRAGMA user_version` and applied transactionally on startup. Existing `user_version = 0` databases upgrade automatically without data loss.
 
 ## Endpoints
 
@@ -70,7 +71,25 @@ Long-lived Server-Sent Events stream mounted outside `middleware.Timeout` with t
   event: message
   data: {"message_id":42,"name":"Alice","message_body":"Hello world","created_at":"2026-12-29 01:30:00"}
   ```
+- When a message is moderated via `DELETE /messages/{id}`, emits:
+  ```
+  event: delete
+  data: {"message_id":42}
+  ```
+- Enforces per-client (`4` concurrent) and global (`100` concurrent) SSE caps (`429` with `Retry-After: 5` on per-client cap, `503` on global cap) and a **15-minute** maximum stream lifetime (clients reconnect cleanly).
 - Uses buffered per-subscriber channels (`16` messages) with non-blocking broadcast so slow clients never block writes or other subscribers. Subscribers are removed on disconnect.
+
+### `DELETE /messages/{id}` (Admin Moderation)
+Soft-hides a message (`hidden = 1`), excluding it from `GET /messages` and broadcasting `event: delete` to connected SSE clients.
+
+- Protected by `X-Admin-Secret: <MUSIC_LOGIN_SECRET>` (constant-time compare; rate-limited at 5 req/min per client IP).
+- Returns `204 No Content` on success, `400` on invalid ID, `403` on missing/wrong secret, `404` if not found or already hidden, and `429` when rate-limited.
+
+## Moderation & Abuse Prevention
+- **Kill switch:** Set `MESSAGES_DISABLED=true` to make `POST /messages` return `503` JSON while keeping `GET /messages` and SSE open.
+- **Unicode hygiene:** Rejects bidi override/isolate/mark controls (`U+202A–U+202E`, `U+2066–U+2069`, `U+200E`, `U+200F`, `U+061C`), control characters, invisible/zero-width-only messages, and excessive combining marks (> 2 consecutive; > 16 body / > 6 name).
+- **Reserved names:** Rejects impersonation of `"Roger Dy"` / `"Astral420"` (normalized).
+- **Word censoring:** Whole-word, case-insensitive censoring from the embedded `censored_words.txt` (override via `CENSORED_WORDS_PATH`), replacing matched word characters with `*`.
 
 ## Error Responses
 Errors return JSON:
@@ -79,9 +98,13 @@ Errors return JSON:
 ```
 | Status | When |
 | --- | --- |
-| `400` | Invalid `before` cursor, malformed/unknown/trailing JSON, empty `message_body`, or rune limit exceeded |
+| `400` | Invalid `before` cursor or ID, malformed/unknown/trailing JSON, empty/invisible body, disallowed Unicode, reserved name, or rune limit exceeded |
+| `403` | Missing or invalid `X-Admin-Secret` on `DELETE /messages/{id}` |
+| `404` | Message not found or already hidden on `DELETE /messages/{id}` |
 | `413` | Request body exceeds `4096` bytes |
+| `429` | Per-client POST/admin rate limit or per-client SSE connection limit exceeded |
 | `500` | Database read/write failure |
+| `503` | Message board kill switch enabled (`MESSAGES_DISABLED=true`) or global SSE pool full |
 
 ## Examples
 ```sh

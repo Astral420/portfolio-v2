@@ -37,7 +37,7 @@ Proxies the user's GitHub contribution calendar from GitHub's GraphQL API and re
   - Cold `502` errors: no `Cache-Control` header
 - **Upstream errors (e.g., GitHub 5xx):**
   - If a previous snapshot is cached, the handler logs a warning and serves the last snapshot with `200 OK`.
-  - If no snapshot exists yet (cold cache), returns `502 Bad Gateway` with `{"error":"failed to fetch github contributions"}`.
+  - If no snapshot exists yet (cold cache), negative-caches the failure for **45 seconds** to avoid hammering GitHub upstream and returns `502 Bad Gateway` with `{"error":"failed to fetch github contributions"}`.
 
 ## Example
 ```sh
