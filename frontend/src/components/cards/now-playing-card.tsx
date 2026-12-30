@@ -18,6 +18,7 @@ import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
   fetchRecentTracks,
   fetchTrackPreview,
+  getNowPlayingStreamUrl,
   isSpotifyImageUrl,
   isValidImageUrl,
   type NowPlayingPayload,
@@ -98,7 +99,7 @@ export function NowPlayingCard() {
 
   // Subscribe to real-time Spotify Now Playing updates over SSE.
   useEffect(() => {
-    const es = new EventSource("/api/music/now-playing");
+    const es = new EventSource(getNowPlayingStreamUrl());
 
     const onNowPlaying = (event: MessageEvent<string>) => {
       try {

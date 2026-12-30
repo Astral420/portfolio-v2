@@ -6,6 +6,16 @@
 
 import { ApiError, fetchJson } from "@/lib/api/http";
 
+export const NOW_PLAYING_STREAM_ENDPOINT = "/api/music/now-playing";
+
+export function getNowPlayingStreamUrl(): string {
+  const base = process.env.NEXT_PUBLIC_SSE_BASE_URL?.trim();
+  if (base) {
+    return `${base.replace(/\/+$/, "")}/music/now-playing`;
+  }
+  return NOW_PLAYING_STREAM_ENDPOINT;
+}
+
 export type NowPlayingPayload = {
   is_playing: boolean;
   track_id?: string;

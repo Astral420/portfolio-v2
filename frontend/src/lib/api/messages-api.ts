@@ -11,6 +11,14 @@ import { formatRelativeTimeMs } from "@/lib/utils/time";
 export const MESSAGES_ENDPOINT = "/api/messages";
 export const MESSAGES_STREAM_ENDPOINT = "/api/messages/stream";
 export const DEFAULT_MESSAGES_LIMIT = 20;
+
+export function getMessagesStreamUrl(): string {
+  const base = process.env.NEXT_PUBLIC_SSE_BASE_URL?.trim();
+  if (base) {
+    return `${base.replace(/\/+$/, "")}/messages/stream`;
+  }
+  return MESSAGES_STREAM_ENDPOINT;
+}
 export const MAX_NAME_LENGTH = 30;
 export const MAX_MESSAGE_LENGTH = 255;
 
@@ -32,9 +40,23 @@ export type CreateMessageRequest = {
 };
 
 export class MessagesApiError extends ApiError {
-  constructor(status: number | null, message: string) {
+  readonly retryAfterSec: number | null;
+
+  constructor(
+    status: number | null,
+    message: string,
+    retryAfterSec: number | null = null
+  ) {
     super(status, undefined, message, "MessagesApiError");
+    this.retryAfterSec = retryAfterSec;
   }
+}
+
+function parseRetryAfterSec(res: Response | null): number | null {
+  const raw = res?.headers.get("Retry-After")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 export function countRunes(value: string): number {
@@ -112,7 +134,8 @@ export async function postMessage(
         status,
         res
           ? await readErrorMessage(res, "Failed to send message.")
-          : "Could not reach the message board."
+          : "Could not reach the message board.",
+        status === 429 ? parseRetryAfterSec(res) : null
       ),
   });
 }

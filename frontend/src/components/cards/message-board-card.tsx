@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -21,9 +22,9 @@ import {
   DEFAULT_MESSAGES_LIMIT,
   fetchMessages,
   formatMessageTime,
+  getMessagesStreamUrl,
   MAX_MESSAGE_LENGTH,
   MAX_NAME_LENGTH,
-  MESSAGES_STREAM_ENDPOINT,
   MessagesApiError,
   postMessage,
   sliceRunes,
@@ -40,6 +41,11 @@ const DELETE_PAUSE_MS = 120;
 const TYPE_TICK_MS = 36;
 const CLOCK_REFRESH_MS = 30_000;
 const NEAR_BOTTOM_PX = 80;
+const MAX_RETAINED_MESSAGES = 200;
+const POST_COOLDOWN_MS = 5000;
+const MAX_COOLDOWN_MS = 60_000;
+const COOLDOWN_RING_RADIUS = 13;
+const COOLDOWN_RING_CIRCUMFERENCE = 2 * Math.PI * COOLDOWN_RING_RADIUS;
 
 function mergeMessages(
   existing: BoardMessage[],
@@ -49,7 +55,9 @@ function mergeMessages(
   const byId = new Map<number, BoardMessage>();
   for (const m of existing) byId.set(m.message_id, m);
   for (const m of incoming) byId.set(m.message_id, m);
-  return Array.from(byId.values()).sort((a, b) => a.message_id - b.message_id);
+  return Array.from(byId.values())
+    .sort((a, b) => a.message_id - b.message_id)
+    .slice(-MAX_RETAINED_MESSAGES);
 }
 
 function isNearBottom(el: HTMLElement): boolean {
@@ -76,12 +84,40 @@ export function MessageBoardCard() {
   const [promptText, setPromptText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [cooldownDurationMs, setCooldownDurationMs] = useState(POST_COOLDOWN_MS);
+  const [cooldownActive, setCooldownActive] = useState(false);
+  const [cooldownNonce, setCooldownNonce] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const animTimerRef = useRef<number | null>(null);
   const animTimeoutRef = useRef<number | null>(null);
+  const cooldownTimerRef = useRef<number | null>(null);
   const didInitialScrollRef = useRef(false);
+
+  const clearCooldownTimer = useCallback(() => {
+    if (cooldownTimerRef.current !== null) {
+      window.clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearCooldownTimer, [clearCooldownTimer]);
+
+  const startCooldown = useCallback(
+    (durationMs: number) => {
+      const clamped = Math.min(MAX_COOLDOWN_MS, Math.max(1000, durationMs));
+      clearCooldownTimer();
+      setCooldownDurationMs(clamped);
+      setCooldownActive(true);
+      setCooldownNonce((n) => n + 1);
+      cooldownTimerRef.current = window.setTimeout(() => {
+        cooldownTimerRef.current = null;
+        setCooldownActive(false);
+      }, clamped);
+    },
+    [clearCooldownTimer]
+  );
 
   const clearAnimTimer = useCallback(() => {
     if (animTimerRef.current !== null) {
@@ -145,7 +181,7 @@ export function MessageBoardCard() {
 
   // Subscribe to live message broadcasts over SSE.
   useEffect(() => {
-    const es = new EventSource(MESSAGES_STREAM_ENDPOINT);
+    const es = new EventSource(getMessagesStreamUrl());
     let disconnected = false;
     let catchUpController: AbortController | null = null;
 
@@ -166,6 +202,17 @@ export function MessageBoardCard() {
         }
       } catch {
         // Ignore malformed SSE payloads.
+      }
+    };
+
+    const onDelete = (event: MessageEvent<string>) => {
+      try {
+        const data = JSON.parse(event.data) as { message_id?: unknown };
+        if (typeof data?.message_id !== "number") return;
+        const deletedId = data.message_id;
+        setMessages((prev) => prev.filter((m) => m.message_id !== deletedId));
+      } catch {
+        // Ignore malformed SSE delete payloads.
       }
     };
 
@@ -191,11 +238,13 @@ export function MessageBoardCard() {
     };
 
     es.addEventListener("message", onMessage as EventListener);
+    es.addEventListener("delete", onDelete as EventListener);
     es.addEventListener("error", onError);
     es.addEventListener("open", onOpen);
     return () => {
       catchUpController?.abort();
       es.removeEventListener("message", onMessage as EventListener);
+      es.removeEventListener("delete", onDelete as EventListener);
       es.removeEventListener("error", onError);
       es.removeEventListener("open", onOpen);
       es.close();
@@ -307,7 +356,7 @@ export function MessageBoardCard() {
 
   const submitMessage = useCallback(
     async (rawName: string) => {
-      if (submitting) return;
+      if (submitting || cooldownActive) return;
       const body = pendingMessage.trim();
       if (!body) {
         editPendingMessage();
@@ -335,12 +384,16 @@ export function MessageBoardCard() {
         setPendingMessage("");
         setPromptText("");
         setPhase("message");
+        startCooldown(POST_COOLDOWN_MS);
         requestAnimationFrame(() => {
           const el = scrollRef.current;
           if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
           inputRef.current?.focus();
         });
       } catch (err: unknown) {
+        if (err instanceof MessagesApiError && err.status === 429 && err.retryAfterSec) {
+          startCooldown(Math.min(MAX_COOLDOWN_MS, err.retryAfterSec * 1000));
+        }
         setSubmitError(
           err instanceof MessagesApiError
             ? err.message
@@ -350,11 +403,11 @@ export function MessageBoardCard() {
         setSubmitting(false);
       }
     },
-    [clearAnimTimer, editPendingMessage, pendingMessage, submitting]
+    [clearAnimTimer, cooldownActive, editPendingMessage, pendingMessage, startCooldown, submitting]
   );
 
   const handleAction = () => {
-    if (submitting || phase === "deleting") return;
+    if (submitting || phase === "deleting" || cooldownActive) return;
 
     if (phase === "message") {
       const trimmed = inputValue.trim();
@@ -574,9 +627,43 @@ export function MessageBoardCard() {
             type="button"
             className="send-button"
             onClick={handleAction}
-            disabled={submitting || phase === "deleting"}
-            aria-label={isNameStep ? "Post message" : "Continue to name"}
+            disabled={submitting || phase === "deleting" || cooldownActive}
+            data-cooldown={cooldownActive ? "true" : undefined}
+            style={
+              cooldownActive
+                ? ({ "--cooldown-ms": `${cooldownDurationMs}ms` } as CSSProperties)
+                : undefined
+            }
+            aria-label={
+              cooldownActive
+                ? "Please wait before sending another message"
+                : isNameStep
+                  ? "Post message"
+                  : "Continue to name"
+            }
           >
+            {cooldownActive && !submitting && (
+              <svg
+                key={cooldownNonce}
+                className="send-cooldown-ring"
+                viewBox="0 0 32 32"
+                aria-hidden="true"
+              >
+                <circle
+                  className="send-cooldown-ring-track"
+                  cx="16"
+                  cy="16"
+                  r={COOLDOWN_RING_RADIUS}
+                />
+                <circle
+                  className="send-cooldown-ring-progress"
+                  cx="16"
+                  cy="16"
+                  r={COOLDOWN_RING_RADIUS}
+                  strokeDasharray={COOLDOWN_RING_CIRCUMFERENCE}
+                />
+              </svg>
+            )}
             {submitting ? (
               <LoaderCircle className="animate-spin" strokeWidth={2.2} />
             ) : (

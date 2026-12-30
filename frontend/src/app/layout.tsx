@@ -1,19 +1,38 @@
 import type { Metadata } from "next";
-import { Figtree } from "next/font/google";
+import localFont from "next/font/local";
 import { DevDebugTool } from "@/components/dev/dev-debug-tool";
 import { MotionProvider } from "@/components/layout/motion-provider";
 import "./globals.css";
 
-const figtree = Figtree({
-  subsets: ["latin"],
+const figtree = localFont({
+  src: "./fonts/figtree-latin.woff2",
+  weight: "300 900",
+  style: "normal",
   variable: "--font-figtree",
   display: "swap",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://rogerdy.dev";
+const siteTitle = "Roger Dy - Software Dev";
+const siteDescription =
+  "Portfolio of Roger Dy - full-stack developer in Malolos, Bulacan. Real projects with their stack and architecture decisions.";
+
 export const metadata: Metadata = {
-  title: "Roger Dy - Software Dev",
-  description:
-    "Portfolio of Roger Dy - full-stack developer in Malolos, Bulacan. Real projects with their stack and architecture decisions.",
+  metadataBase: new URL(siteUrl),
+  title: siteTitle,
+  description: siteDescription,
+  openGraph: {
+    title: siteTitle,
+    description: siteDescription,
+    type: "website",
+    images: ["/me.jpg"],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: siteTitle,
+    description: siteDescription,
+    images: ["/me.jpg"],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

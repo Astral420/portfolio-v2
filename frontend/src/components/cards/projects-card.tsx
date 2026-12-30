@@ -13,7 +13,6 @@ import { animate } from "framer-motion";
 import { ArrowUpRight, FolderOpen } from "lucide-react";
 import { SectionLabel } from "@/components/ui/section-label";
 import { ProjectMock } from "@/components/projects/mocks";
-import { MAX_FEATURED_PROJECTS, getFeaturedProjects } from "@/lib/data/projects";
 import { useDevState } from "@/lib/state/dev-store";
 import { useNavigationMotion } from "@/components/layout/motion-provider";
 import {
@@ -24,7 +23,7 @@ import {
 
 const MAX_TILT = 6;
 
-type CollageItem = {
+export type FeaturedProjectItem = {
   slug: string;
   href: string;
   name: string;
@@ -38,7 +37,7 @@ function ProjectTile({
   index,
   isHero,
 }: {
-  project: CollageItem;
+  project: FeaturedProjectItem;
   index: number;
   isHero: boolean;
 }) {
@@ -123,9 +122,13 @@ function ProjectTile({
  * only 1 featured project appears in the mobile feed.
  */
 export function ProjectsCard({
+  featuredProjects,
+  maxFeatured = 5,
   photo,
   nowPlaying,
 }: {
+  featuredProjects: FeaturedProjectItem[];
+  maxFeatured?: number;
   photo: ReactNode;
   nowPlaying: ReactNode;
 }) {
@@ -161,19 +164,12 @@ export function ProjectsCard({
     };
   }, [animationsEnabled, transitionKind, transitionId]);
 
-  const featured = useMemo<CollageItem[]>(() => {
-    const builtIn = getFeaturedProjects()
-      .filter((p) => !dev.hiddenProjectSlugs.includes(p.slug))
-      .map((p) => ({
-        slug: p.slug,
-        href: `/projects/${p.slug}`,
-        name: p.name,
-        tagline: p.tagline,
-        status: p.status,
-        mockSlug: p.slug,
-      }));
+  const featured = useMemo<FeaturedProjectItem[]>(() => {
+    const builtIn = featuredProjects.filter(
+      (p) => !dev.hiddenProjectSlugs.includes(p.slug)
+    );
 
-    const custom = dev.customProjects.map((p) => ({
+    const custom: FeaturedProjectItem[] = dev.customProjects.map((p) => ({
       slug: p.slug,
       href: "/projects",
       name: p.name,
@@ -182,8 +178,8 @@ export function ProjectsCard({
       mockSlug: p.mockVariant,
     }));
 
-    return [...builtIn, ...custom].slice(0, MAX_FEATURED_PROJECTS);
-  }, [dev.hiddenProjectSlugs, dev.customProjects]);
+    return [...builtIn, ...custom].slice(0, maxFeatured);
+  }, [featuredProjects, maxFeatured, dev.hiddenProjectSlugs, dev.customProjects]);
 
   const count = featured.length;
 
