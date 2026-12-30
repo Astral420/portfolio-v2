@@ -12,7 +12,7 @@ import (
 
 const createMessage = `-- name: CreateMessage :one
 INSERT INTO messages (name, message_body) VALUES (?, ?)
-RETURNING message_id, name, message_body, created_at
+RETURNING message_id, name, message_body, created_at, hidden
 `
 
 type CreateMessageParams struct {
@@ -28,6 +28,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.Name,
 		&i.MessageBody,
 		&i.CreatedAt,
+		&i.Hidden,
 	)
 	return i, err
 }
@@ -62,6 +63,18 @@ func (q *Queries) GetTrack(ctx context.Context, trackID string) (Track, error) {
 		&i.ExpiresAt,
 	)
 	return i, err
+}
+
+const hideMessage = `-- name: HideMessage :execrows
+UPDATE messages SET hidden = 1 WHERE message_id = ? AND hidden = 0
+`
+
+func (q *Queries) HideMessage(ctx context.Context, messageID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, hideMessage, messageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const insertPlay = `-- name: InsertPlay :exec
@@ -107,7 +120,7 @@ func (q *Queries) ListArtistsMissingImage(ctx context.Context, limit int64) ([]s
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT message_id, name, message_body, created_at FROM messages ORDER BY message_id DESC LIMIT ?
+SELECT message_id, name, message_body, created_at, hidden FROM messages WHERE hidden = 0 ORDER BY message_id DESC LIMIT ?
 `
 
 func (q *Queries) ListMessages(ctx context.Context, limit int64) ([]Message, error) {
@@ -124,6 +137,7 @@ func (q *Queries) ListMessages(ctx context.Context, limit int64) ([]Message, err
 			&i.Name,
 			&i.MessageBody,
 			&i.CreatedAt,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -139,7 +153,7 @@ func (q *Queries) ListMessages(ctx context.Context, limit int64) ([]Message, err
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-SELECT message_id, name, message_body, created_at FROM messages WHERE message_id < ? ORDER BY message_id DESC LIMIT ?
+SELECT message_id, name, message_body, created_at, hidden FROM messages WHERE hidden = 0 AND message_id < ? ORDER BY message_id DESC LIMIT ?
 `
 
 type ListMessagesBeforeParams struct {
@@ -161,6 +175,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.Name,
 			&i.MessageBody,
 			&i.CreatedAt,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -197,6 +212,7 @@ type ListRecentAlbumsRow struct {
 	LastPlayedAt   int64
 }
 
+// Note: SQLite guarantees bare columns (e.g. t.track_id) come from a row matching MAX(p.played_at).
 func (q *Queries) ListRecentAlbums(ctx context.Context, limit int64) ([]ListRecentAlbumsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecentAlbums, limit)
 	if err != nil {
@@ -249,6 +265,7 @@ type ListRecentArtistsRow struct {
 	LastPlayedAt   int64
 }
 
+// Note: SQLite guarantees bare columns (e.g. t.track_id) come from a row matching MAX(p.played_at).
 func (q *Queries) ListRecentArtists(ctx context.Context, limit int64) ([]ListRecentArtistsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecentArtists, limit)
 	if err != nil {

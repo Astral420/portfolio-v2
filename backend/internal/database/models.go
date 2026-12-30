@@ -28,6 +28,7 @@ type Message struct {
 	Name        sql.NullString
 	MessageBody string
 	CreatedAt   string
+	Hidden      int64
 }
 
 type Play struct {

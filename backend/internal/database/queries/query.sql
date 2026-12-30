@@ -42,6 +42,7 @@ ORDER BY played_at DESC
 LIMIT ?;
 
 -- name: ListRecentAlbums :many
+-- Note: SQLite guarantees bare columns (e.g. t.track_id) come from a row matching MAX(p.played_at).
 SELECT a.album_id, a.name, a.artist_name, a.spotify_url, a.image_url,
        t.track_id AS preview_track_id,
        CAST(MAX(p.played_at) AS INTEGER) AS last_played_at
@@ -53,6 +54,7 @@ ORDER BY last_played_at DESC
 LIMIT ?;
 
 -- name: ListRecentArtists :many
+-- Note: SQLite guarantees bare columns (e.g. t.track_id) come from a row matching MAX(p.played_at).
 SELECT ar.artist_id, ar.name, ar.spotify_url, ar.image_url,
        t.track_id AS preview_track_id,
        CAST(MAX(p.played_at) AS INTEGER) AS last_played_at
@@ -81,10 +83,13 @@ INSERT INTO messages (name, message_body) VALUES (?, ?)
 RETURNING *;
 
 -- name: ListMessages :many
-SELECT * FROM messages ORDER BY message_id DESC LIMIT ?;
+SELECT * FROM messages WHERE hidden = 0 ORDER BY message_id DESC LIMIT ?;
 
 -- name: ListMessagesBefore :many
-SELECT * FROM messages WHERE message_id < ? ORDER BY message_id DESC LIMIT ?;
+SELECT * FROM messages WHERE hidden = 0 AND message_id < ? ORDER BY message_id DESC LIMIT ?;
+
+-- name: HideMessage :execrows
+UPDATE messages SET hidden = 1 WHERE message_id = ? AND hidden = 0;
 
 -- name: GetAuth :one
 SELECT * FROM spotify_auth WHERE id = 1;
