@@ -2,6 +2,7 @@ package messageboard
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -21,36 +23,53 @@ import (
 )
 
 const (
-	defaultLimit      = 20
-	maxLimit          = 100
-	maxBodyBytes      = 4096
-	maxNameLength     = 30
-	maxMessageLength  = 255
-	sseKeepAlive      = 25 * time.Second
-	sseBufferSize     = 16
-	defaultMaxSSE     = 100
-	defaultPostLimit  = 10
-	defaultPostWindow = time.Minute
+	defaultLimit          = 20
+	maxLimit              = 100
+	maxBodyBytes          = 4096
+	maxNameLength         = 30
+	maxMessageLength      = 255
+	sseKeepAlive          = 25 * time.Second
+	sseBufferSize         = 16
+	defaultMaxSSE         = 100
+	defaultPostLimit      = 10
+	defaultPostWindow     = time.Minute
+	defaultAdminLimit     = 5
+	defaultAdminWindow    = time.Minute
+	defaultMaxSSELifetime = 15 * time.Minute
+	headerAdminSecret     = "X-Admin-Secret"
 )
 
+type sseEvent struct {
+	event string
+	data  []byte
+}
+
 type Handler struct {
-	queries     *database.Queries
-	logger      *slog.Logger
-	shutdownCtx context.Context
-	sseGuard    *httpx.SSEGuard
-	postLimiter *httpx.RateLimiter
+	queries        *database.Queries
+	logger         *slog.Logger
+	shutdownCtx    context.Context
+	sseGuard       *httpx.SSEGuard
+	postLimiter    *httpx.RateLimiter
+	adminSecret    string
+	adminLimiter   *httpx.RateLimiter
+	postDisabled   atomic.Bool
+	censor         *Censor
+	maxSSELifetime time.Duration
 
 	mu   sync.Mutex
-	subs map[chan []byte]struct{}
+	subs map[chan sseEvent]struct{}
 }
 
 func NewHandler(db *sql.DB) *Handler {
 	return &Handler{
-		queries:     database.New(db),
-		shutdownCtx: context.Background(),
-		sseGuard:    httpx.NewSSEGuard(defaultMaxSSE),
-		postLimiter: httpx.NewRateLimiter(defaultPostLimit, defaultPostWindow),
-		subs:        make(map[chan []byte]struct{}),
+		queries:        database.New(db),
+		shutdownCtx:    context.Background(),
+		sseGuard:       httpx.NewSSEGuard(defaultMaxSSE),
+		postLimiter:    httpx.NewRateLimiter(defaultPostLimit, defaultPostWindow),
+		adminLimiter:   httpx.NewRateLimiter(defaultAdminLimit, defaultAdminWindow),
+		censor:         NewDefaultCensor(),
+		maxSSELifetime: defaultMaxSSELifetime,
+		subs:           make(map[chan sseEvent]struct{}),
 	}
 }
 
@@ -72,6 +91,26 @@ func (h *Handler) SetPostLimiter(limiter *httpx.RateLimiter) {
 	h.postLimiter = limiter
 }
 
+func (h *Handler) SetAdminSecret(secret string) {
+	h.adminSecret = secret
+}
+
+func (h *Handler) SetAdminLimiter(limiter *httpx.RateLimiter) {
+	h.adminLimiter = limiter
+}
+
+func (h *Handler) SetPostDisabled(disabled bool) {
+	h.postDisabled.Store(disabled)
+}
+
+func (h *Handler) SetCensor(c *Censor) {
+	h.censor = c
+}
+
+func (h *Handler) SetMaxSSELifetime(d time.Duration) {
+	h.maxSSELifetime = d
+}
+
 func (h *Handler) log() *slog.Logger {
 	if h.logger != nil {
 		return h.logger
@@ -82,6 +121,7 @@ func (h *Handler) log() *slog.Logger {
 func (h *Handler) MessageRouter(r chi.Router) {
 	r.Get("/", h.listMessages)
 	r.With(h.postLimiter.Middleware).Post("/", h.postMessage)
+	r.With(h.adminLimiter.Middleware).Delete("/{id}", h.deleteMessage)
 }
 
 type messageJSON struct {
@@ -148,6 +188,11 @@ func (h *Handler) listMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
+	if h.postDisabled.Load() {
+		httpx.WriteError(w, http.StatusServiceUnavailable, "message board is temporarily read-only")
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	defer r.Body.Close()
 
@@ -171,6 +216,10 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "message_body must be 255 characters or fewer")
 		return
 	}
+	if err := validateMessageBody(body); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	var name sql.NullString
 	if req.Name != nil {
@@ -180,9 +229,15 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if trimmed != "" {
-			name = sql.NullString{String: trimmed, Valid: true}
+			if err := validateName(trimmed); err != nil {
+				httpx.WriteError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			name = sql.NullString{String: h.censor.Censor(trimmed), Valid: true}
 		}
 	}
+
+	body = h.censor.Censor(body)
 
 	created, err := h.queries.CreateMessage(r.Context(), database.CreateMessageParams{
 		Name:        name,
@@ -196,25 +251,65 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 
 	msg := toMessageJSON(created)
 	if payload, err := json.Marshal(msg); err == nil {
-		h.broadcast(payload)
+		h.broadcast("message", payload)
 	}
 
 	httpx.WriteJSON(w, http.StatusCreated, msg)
 }
 
-// StreamMessages streams newly created messages over Server-Sent Events.
+func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request) {
+	provided := r.Header.Get(headerAdminSecret)
+	if h.adminSecret == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(h.adminSecret)) != 1 {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid message id")
+		return
+	}
+
+	rows, err := h.queries.HideMessage(r.Context(), id)
+	if err != nil {
+		h.log().Error("failed to hide message", "err", err, "message_id", id)
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete message")
+		return
+	}
+	if rows == 0 {
+		httpx.WriteError(w, http.StatusNotFound, "message not found")
+		return
+	}
+
+	if payload, err := json.Marshal(struct {
+		MessageID int64 `json:"message_id"`
+	}{MessageID: id}); err == nil {
+		h.broadcast("delete", payload)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// StreamMessages streams newly created and deleted message events over Server-Sent Events.
 // Mount this outside middleware.Timeout so connections stay open.
 func (h *Handler) StreamMessages(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		httpx.WriteError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	if !h.sseGuard.Acquire() {
+	ip := httpx.ClientIP(r)
+	allowed, perClient := h.sseGuard.AcquireClient(ip)
+	if !allowed {
+		if perClient {
+			w.Header().Set("Retry-After", "5")
+			httpx.WriteError(w, http.StatusTooManyRequests, "too many active connections for client")
+			return
+		}
 		httpx.WriteError(w, http.StatusServiceUnavailable, "too many active connections")
 		return
 	}
-	defer h.sseGuard.Release()
+	defer h.sseGuard.ReleaseClient(ip)
 
 	httpx.SetSSEHeaders(w)
 
@@ -231,15 +326,24 @@ func (h *Handler) StreamMessages(w http.ResponseWriter, r *http.Request) {
 	keepAlive := time.NewTicker(sseKeepAlive)
 	defer keepAlive.Stop()
 
+	var lifetimeCh <-chan time.Time
+	if h.maxSSELifetime > 0 {
+		timer := time.NewTimer(h.maxSSELifetime)
+		defer timer.Stop()
+		lifetimeCh = timer.C
+	}
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-h.shutdownCtx.Done():
 			return
-		case payload := <-ch:
+		case <-lifetimeCh:
+			return
+		case ev := <-ch:
 			if err := httpx.WriteSSE(w, flusher, func(w http.ResponseWriter) error {
-				_, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", payload)
+				_, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.event, ev.data)
 				return err
 			}); err != nil {
 				return
@@ -255,26 +359,27 @@ func (h *Handler) StreamMessages(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) subscribe() chan []byte {
-	ch := make(chan []byte, sseBufferSize)
+func (h *Handler) subscribe() chan sseEvent {
+	ch := make(chan sseEvent, sseBufferSize)
 	h.mu.Lock()
 	h.subs[ch] = struct{}{}
 	h.mu.Unlock()
 	return ch
 }
 
-func (h *Handler) unsubscribe(ch chan []byte) {
+func (h *Handler) unsubscribe(ch chan sseEvent) {
 	h.mu.Lock()
 	delete(h.subs, ch)
 	h.mu.Unlock()
 }
 
-func (h *Handler) broadcast(payload []byte) {
+func (h *Handler) broadcast(event string, payload []byte) {
+	ev := sseEvent{event: event, data: payload}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch := range h.subs {
 		select {
-		case ch <- payload:
+		case ch <- ev:
 		default:
 		}
 	}

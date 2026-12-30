@@ -1,0 +1,31 @@
+# Censored words and phrases for the message board.
+#
+# Format:
+# - One word or phrase per line.
+# - Lines starting with "#" and inline "#" comments are ignored.
+# - Blank lines are ignored.
+# - Matching is case-insensitive and uses whole-word boundaries, so words
+#   containing a listed term as a substring (e.g. "class", "classic") are
+#   not censored.
+# - Matched non-whitespace characters are replaced with "*".
+# - Override this embedded default list at runtime by setting the
+#   CENSORED_WORDS_PATH environment variable to a custom .txt file path.
+#
+# Add additional profanity, slurs, or custom terms below:
+
+fuck
+fucker
+fucking
+motherfucker
+shit
+bullshit
+bitch
+asshole
+cunt
+dick
+dickhead
+bastard
+slut
+whore
+kingina 
+tangina 
