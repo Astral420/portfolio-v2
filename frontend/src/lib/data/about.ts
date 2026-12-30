@@ -90,6 +90,8 @@ export type TechIconKey =
   | "oracle"
   | "gcp"
   | "macos"
+  | "cachyos"
+  | "hyprland"
   | "linux"
   | "git"
   | "github"
@@ -180,7 +182,7 @@ export const HACKATHONS: HackathonItem[] = [
 
 /* Placeholder Gaming PC specs — replace with real dual-boot build details. */
 export const GAMING_PC_SPECS: HardwareSpec[] = [
-  { label: "OS", value: "Windows 11 / macOS 26 Tahoe" },
+  { label: "OS", value: "Windows 11 / CachyOS (Hyprland) / macOS 26 Tahoe" },
   { label: "CPU", value: "Ryzen 7 7700" },
   { label: "GPU", value: "RX 6600" },
   { label: "RAM", value: "32 GB DDR5 6000Mhz" },
@@ -202,7 +204,7 @@ export const HARDWARE_ITEMS: SetupItem[] = [
     label: "Gaming PC",
     iconKey: "pc-case",
     brandColor: "#8B949E",
-    specsTitle: "Gaming PC · Dual Boot",
+    specsTitle: "Gaming PC · Triple Boot",
     specs: GAMING_PC_SPECS,
   },
   { label: "Samsung S10+", iconKey: "samsung", brandColor: "#8B949E" },
@@ -256,6 +258,8 @@ export const TECH_STACK: StackItem[] = [
 
   // Infra & Tools
   { label: "macOS 26 Tahoe", category: "Infra & Tools", iconKey: "macos", brandColor: "#8B949E", featured: true },
+  { label: "CachyOS", category: "Infra & Tools", iconKey: "cachyos", brandColor: "#00AA88", featured: true },
+  { label: "Hyprland", category: "Infra & Tools", iconKey: "hyprland", brandColor: "#58E1FF" },
   { label: "Linux", category: "Infra & Tools", iconKey: "linux", brandColor: "#D69E0E" },
   { label: "Docker", category: "Infra & Tools", iconKey: "docker", brandColor: "#2496ED", featured: true },
   { label: "Git", category: "Infra & Tools", iconKey: "git", brandColor: "#F05032" },
