@@ -1,0 +1,184 @@
+# Portfolio v2
+
+Personal developer portfolio and case study archive built as a full-stack Go + Next.js application. I used this rehaul as a hands-on way to learn Go as a backend-focused developer while improving my frontend taste—pairing real-time streaming, caching, and SQLite persistence with a bento-style UI, dual themes, and restrained motion.
+
+## Architecture
+
+The browser talks exclusively to same-origin Next.js App Router API routes under `frontend/src/app/api/*`, which act as a thin BFF proxy in front of the Go backend (`:8080`). Long-lived SSE streams are mounted outside the Go handler timeout middleware so JSON endpoints time out cleanly before `http.Server.WriteTimeout`.
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser"]
+        UI["Bento UI / Pages"]
+        ES["EventSource Clients"]
+    end
+
+    subgraph Next["Next.js 16 Frontend & BFF"]
+        JSONProxy["/api/* JSON Proxy"]
+        SSEProxy["/api/* SSE Proxy"]
+        SSG["App Router SSG"]
+    end
+
+    subgraph Go["Go Backend · Chi (:8080)"]
+        Routes["25s JSON Routes\n/messages · /music/* · /contributions"]
+        Streams["No-Timeout SSE\n/messages/stream · /music/now-playing"]
+        Sync["Background Sync\n2m Spotify · Preview Backfill"]
+        DB[("SQLite (WAL)\nsqlc · Single Conn")]
+    end
+
+    subgraph Ext["External APIs"]
+        GH["GitHub GraphQL"]
+        SP["Spotify Web API"]
+        DZ["Deezer API"]
+    end
+
+    UI --> JSONProxy --> Routes
+    ES <--> SSEProxy <--> Streams
+    SSG -.-> UI
+    Routes --> DB
+    Sync --> DB
+    Routes --> GH
+    Streams --> SP
+    Sync --> SP
+    Sync --> DZ
+    Routes --> DZ
+```
+
+## Features
+
+- **Bento home collage:** Compact desktop-first grid linking featured case studies, bio/setup cards with hardware spec popovers, live message board, now-playing card, and GitHub activity chart.
+- **Spotify listening stack:** Demand-driven SSE poller for live playback (starts on first subscriber, stops when the last leaves), OAuth2 with `singleflight` token refresh and rotated refresh token persistence, 2-minute play-history sync, 30-second Deezer audio previews (ISRC first, search fallback, signed `hdnea=exp` expiry parsing), and a squarified treemap wall on `/music`.
+- **Real-time message board:** Anonymous optional-name guestbook with keyset cursor pagination, strict JSON decoding, rune validation, per-IP fixed-window rate limiting, bounded concurrent SSE streams, and client catch-up on reconnect.
+- **GitHub contribution chart:** Proxied GraphQL calendar with a 10-minute in-memory TTL cache, `singleflight` coalescing, stale-snapshot fallback on upstream failure, and delayed loading scatter animation (150ms delay / 400ms minimum visible time) to avoid flicker.
+- **Case studies & inline diagrams:** Static-generated case study pages under `/projects/[slug]` with table-of-contents tracking and pure React SVG diagrams driven by CSS custom properties so both light and dark modes stay crisp.
+- **Theming & motion:** Dark charcoal/coral-orange and light linen/UNC-blue themes, fluid `clamp()` typography tokens, circular View Transitions theme reveal on desktop, shared singleton hover preview audio with fade curves, and `prefers-reduced-motion` support.
+
+## Repository Structure
+
+```text
+portfolio-v2/
+├── backend/
+│   ├── cmd/server/main.go          # Server wiring, split timeouts, graceful shutdown
+│   ├── sqlc.yml                    # sqlc configuration for SQLite
+│   ├── .env.example                # Backend environment template
+│   └── internal/
+│       ├── config/                 # Env loading & defaults
+│       ├── database/               # Embedded schema, WAL pragmas, sqlc queries
+│       ├── github/                 # GraphQL client, TTL cache, singleflight handler
+│       ├── httpx/                  # JSON helpers, RateLimiter, SSEGuard, write deadlines
+│       ├── messageboard/           # Cursor-paginated REST + SSE fan-out
+│       └── music/
+│           ├── deezer/             # ISRC + search preview lookup
+│           └── spotify/            # OAuth2, sync worker, demand-driven SSE poller
+├── frontend/
+│   ├── next.config.ts              # Next.js 16 configuration
+│   └── src/
+│       ├── app/                    # App Router pages & /api/* BFF proxy routes
+│       ├── components/             # Domain-grouped UI (cards, music, projects, layout)
+│       └── lib/                    # API clients, server proxies, data, hooks, motion
+└── docs/
+    ├── api.md                      # Backend API overview
+    ├── openapi.yaml                # OpenAPI 3.1 specification
+    ├── messageboard-api.md         # Message board endpoints & SSE contract
+    ├── music-api.md                # Music endpoints, OAuth, preview caching
+    ├── github-api.md               # Contributions proxy contract
+    └── adding-project-diagrams.md  # Guide for theme-aware React SVG diagrams
+```
+
+## Getting Started
+
+### Prerequisites
+
+- **Go** (see `backend/go.mod` for the targeted version)
+- **Node.js 20+** and **npm**
+- Optional: Spotify Developer app credentials and a GitHub personal access token for live integrations (the message board and static pages work without them)
+
+### 1. Run the Go backend
+
+```bash
+cd backend
+cp .env.example .env
+# Edit .env with your Spotify / GitHub credentials if using live integrations
+go run ./cmd/server
+```
+
+The server listens on `:8080` by default, creates `data/portfolio.db`, applies the embedded SQLite schema on startup, and exposes `GET /health`.
+
+If you modify `internal/database/migrations/schema.sql` or `internal/database/queries/query.sql`, regenerate the Go query layer with:
+
+```bash
+cd backend
+sqlc generate
+```
+
+### 2. Run the Next.js frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. By default, the Next.js BFF proxies requests to `http://127.0.0.1:8080`.
+
+### 3. Authorize Spotify (optional)
+
+With `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `MUSIC_LOGIN_SECRET` configured in `backend/.env`, visit or request `GET /music/login` with the `X-Admin-Secret` header matching `MUSIC_LOGIN_SECRET` (for example, follow the redirect in a browser session or inspect the `Location` header via `curl -i -H "X-Admin-Secret: <secret>" http://127.0.0.1:8080/music/login`). After authorization, the refresh token is stored in the `spotify_auth` SQLite table and rotated automatically.
+
+## Environment Variables
+
+### Backend (`backend/.env`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ADDR` | `:8080` | HTTP listen address |
+| `DATABASE_PATH` | `data/portfolio.db` | SQLite file path (WAL mode, embedded schema) |
+| `SPOTIFY_CLIENT_ID` | — | Spotify application client ID |
+| `SPOTIFY_CLIENT_SECRET` | — | Spotify application client secret |
+| `SPOTIFY_REDIRECT_URI` | `http://127.0.0.1:8080/music/callback` | Registered Spotify OAuth callback URL |
+| `SPOTIFY_SCOPES` | `user-read-recently-played user-read-currently-playing` | Space-separated OAuth scopes |
+| `MUSIC_LOGIN_SECRET` | — | Required `X-Admin-Secret` header value for `/music/login` |
+| `GITHUB_TOKEN` | — | GitHub token for the GraphQL contributions query |
+| `GITHUB_USERNAME` | `Astral420` | GitHub username to fetch contributions for |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated allowed CORS origins |
+
+### Frontend (`frontend/.env.local`, optional)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `API_BASE_URL` | `http://127.0.0.1:8080` | Base URL for the Go backend proxy |
+| `MESSAGES_API_BASE_URL` | `API_BASE_URL` | Optional override for `/api/messages*` |
+| `MUSIC_API_BASE_URL` | `API_BASE_URL` | Optional override for `/api/music*` |
+
+## Testing & Verification
+
+Run backend tests:
+
+```bash
+cd backend
+go test ./...
+```
+
+Run frontend lint and production build:
+
+```bash
+cd frontend
+npm run lint
+npm run build
+```
+
+## Documentation
+
+- [Backend API overview](docs/api.md)
+- [OpenAPI 3.1 spec](docs/openapi.yaml)
+- [Message Board API](docs/messageboard-api.md)
+- [Music API](docs/music-api.md)
+- [GitHub Contributions API](docs/github-api.md)
+- [Adding project diagrams](docs/adding-project-diagrams.md)
+
+## Known Limitations
+
+- In-memory rate limiting, SSE subscriber fan-out, and GitHub caching assume a single Go process.
+- SQLite uses `db.SetMaxOpenConns(1)` to avoid in-process `SQLITE_BUSY` write contention, trading write concurrency for simplicity on personal-site traffic.
+- The message board is rate-limited per IP and payload-capped, with no moderation queue or CAPTCHA yet.
+- Track audio previews depend on Deezer catalog availability and short-lived signed URLs.
