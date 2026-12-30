@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Image from "next/image";
 import { ProjectHeroDiagram, hasHeroDiagram } from "@/components/projects/diagrams";
 
@@ -7,7 +8,10 @@ import { ProjectHeroDiagram, hasHeroDiagram } from "@/components/projects/diagra
  * Projects with a theme-aware SVG hero diagram in `diagrams.tsx` render it inline instead
  * so the diagram adapts to light/dark themes everywhere it appears.
  */
-const PROJECT_IMAGES: Record<string, { src: string; alt: string }> = {
+const PROJECT_IMAGES: Record<
+  string,
+  { src: string; alt: string; fit?: "cover" | "contain"; aspectRatio?: string; bg?: string }
+> = {
   "ryzenhv-docker-reliability": {
     src: "/projects/ryzenhv-architecture.svg",
     alt: "RyzenHV Docker Desktop integration architecture diagram",
@@ -15,6 +19,9 @@ const PROJECT_IMAGES: Record<string, { src: string; alt: string }> = {
   "portfolio-v2": {
     src: "/projects/portfolio-v2.jpg",
     alt: "Portfolio v2 bento home interface with live message board, now-playing card, and GitHub contributions graph",
+    fit: "contain",
+    aspectRatio: "1920 / 873",
+    bg: "#171718",
   },
   knocksense: {
     src: "/projects/knocksense.webp",
@@ -71,8 +78,25 @@ export function ProjectMock({
     );
   }
 
+  const isContain = mapped?.fit === "contain";
+  const frameStyle =
+    isContain && (mapped?.aspectRatio || mapped?.bg)
+      ? ({
+          ...(mapped.bg ? { background: mapped.bg } : {}),
+          ...(mapped.aspectRatio ? { "--shot-aspect": mapped.aspectRatio } : {}),
+        } as CSSProperties)
+      : undefined;
+  const imgClass = src.endsWith(".svg")
+    ? "project-shot-img project-shot-img-contain"
+    : isContain
+      ? "project-shot-img project-shot-img-contain-tight"
+      : "project-shot-img";
+
   return (
-    <div className="project-shot-frame">
+    <div
+      className={`project-shot-frame${isContain ? " project-shot-frame-contain" : ""}`}
+      style={frameStyle}
+    >
       <Image
         src={src}
         alt={resolvedAlt}
@@ -81,7 +105,7 @@ export function ProjectMock({
         loading={priority ? undefined : loading}
         quality={90}
         sizes={sizes}
-        className={`project-shot-img${src.endsWith(".svg") ? " project-shot-img-contain" : ""}`}
+        className={imgClass}
       />
     </div>
   );

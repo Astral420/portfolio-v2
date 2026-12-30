@@ -4170,6 +4170,12 @@ a.bento-link:hover,
   padding: 12px;
 }
 
+.project-shot-img-contain-tight,
+.project-tile-art .project-shot-img-contain-tight {
+  object-fit: contain;
+  object-position: center;
+}
+
 .project-shot-diagram {
   display: flex;
   align-items: center;
@@ -4292,6 +4298,12 @@ a.bento-link:hover,
 .mock-panel .project-shot-frame {
   border-radius: var(--radius-inner);
   box-shadow: none;
+}
+
+.mock-panel .project-shot-frame-contain,
+.case-hero-shot .project-shot-frame-contain {
+  height: auto;
+  aspect-ratio: var(--shot-aspect, 16 / 10);
 }
 
 .case-hero-shot {
