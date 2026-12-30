@@ -200,7 +200,6 @@ export const projects: Project[] = [
     readTime: "6 min read",
     status: "Active",
     image: "/projects/portfolio-v2.jpg",
-    githubUrl: "https://github.com/Astral420/portfolio-v2",
     hasDiagram: true,
     tags: ["Go", "SQLite", "sqlc", "Chi", "SSE", "Next.js", "TypeScript", "Tailwind CSS"],
     repos: [
