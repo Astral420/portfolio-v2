@@ -4,5 +4,5 @@ import { proxyMusicJson } from "@/lib/server/music-proxy";
 export async function GET(request: NextRequest) {
   const limit = request.nextUrl.searchParams.get("limit");
   const query = limit ? `?limit=${encodeURIComponent(limit)}` : "";
-  return proxyMusicJson(`/music/recent${query}`, { signal: request.signal });
+  return proxyMusicJson(`/music/recent${query}`, { signal: request.signal }, request);
 }

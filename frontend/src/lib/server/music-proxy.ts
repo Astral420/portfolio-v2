@@ -6,11 +6,13 @@ export function getMusicApiBaseUrl(): string {
 
 export async function proxyMusicJson(
   upstreamPath: string,
-  init?: RequestInit
+  init?: RequestInit,
+  request?: Request
 ): Promise<Response> {
   return proxyBackendJson(upstreamPath, {
-    baseUrl: getMusicApiBaseUrl(),
+    baseUrlEnvKey: "MUSIC_API_BASE_URL",
     init,
+    request,
     unavailableMessage: "music backend unavailable",
   });
 }

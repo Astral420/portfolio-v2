@@ -4,17 +4,44 @@ const DEFAULT_API_BASE_URL = "http://127.0.0.1:8080";
 
 export function getBackendApiBaseUrl(overrideEnvKey?: string): string {
   const override = overrideEnvKey ? process.env[overrideEnvKey] : undefined;
-  const raw =
+  const configured =
     override ||
     process.env.API_BASE_URL ||
-    process.env.MUSIC_API_BASE_URL ||
-    DEFAULT_API_BASE_URL;
+    process.env.MUSIC_API_BASE_URL;
+  if (!configured && process.env.NODE_ENV === "production") {
+    throw new Error("API_BASE_URL must be configured in production");
+  }
+  const raw = configured || DEFAULT_API_BASE_URL;
   return raw.replace(/\/+$/, "");
+}
+
+function extractClientIp(request?: Request): string {
+  if (!request) return "";
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const first = forwardedFor.split(",", 1)[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("x-real-ip")?.trim() || "";
+}
+
+function buildBffIdentityHeaders(request?: Request): Record<string, string> {
+  // Always read request.headers first so Next.js 16 treats BFF routes as dynamic
+  // even when BFF_SHARED_SECRET is unset during build-time prerender checks.
+  const ip = extractClientIp(request);
+  const secret = process.env.BFF_SHARED_SECRET?.trim();
+  if (!secret) return {};
+  return {
+    "X-BFF-Secret": secret,
+    ...(ip ? { "X-Client-IP": ip } : {}),
+  };
 }
 
 type ProxyJsonOptions = {
   baseUrl?: string;
+  baseUrlEnvKey?: string;
   init?: RequestInit;
+  request?: Request;
   unavailableMessage?: string;
   preserveCacheControl?: boolean;
   defaultCacheControl?: string;
@@ -25,23 +52,34 @@ export async function proxyBackendJson(
   options: ProxyJsonOptions = {}
 ): Promise<Response> {
   const {
-    baseUrl = getBackendApiBaseUrl(),
+    baseUrl,
+    baseUrlEnvKey,
     init,
+    request,
     unavailableMessage = "backend unavailable",
     preserveCacheControl = false,
     defaultCacheControl = "no-store",
   } = options;
 
-  const url = `${baseUrl}${upstreamPath}`;
+  const bffHeaders = buildBffIdentityHeaders(request);
+  const resolvedBaseUrl = baseUrl ?? getBackendApiBaseUrl(baseUrlEnvKey);
+  const url = `${resolvedBaseUrl}${upstreamPath}`;
 
   try {
+    const headers = new Headers(init?.headers);
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/json");
+    }
+    headers.delete("X-BFF-Secret");
+    headers.delete("X-Client-IP");
+    for (const [key, value] of Object.entries(bffHeaders)) {
+      headers.set(key, value);
+    }
+
     const res = await fetch(url, {
       ...init,
       cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        ...(init?.headers ?? {}),
-      },
+      headers,
     });
 
     const contentType = res.headers.get("content-type") || "application/json";
@@ -51,12 +89,20 @@ export async function proxyBackendJson(
       : defaultCacheControl;
     const body = await res.text();
 
+    const responseHeaders: Record<string, string> = {
+      "Content-Type": contentType,
+      "Cache-Control": cacheControl,
+    };
+    if (res.status === 429 || res.status === 503) {
+      const retryAfter = res.headers.get("retry-after");
+      if (retryAfter) {
+        responseHeaders["Retry-After"] = retryAfter;
+      }
+    }
+
     return new Response(body, {
       status: res.status,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": cacheControl,
-      },
+      headers: responseHeaders,
     });
   } catch (err) {
     if (isAbortError(err)) {
@@ -71,6 +117,7 @@ export async function proxyBackendJson(
 
 type ProxySseOptions = {
   baseUrl?: string;
+  baseUrlEnvKey?: string;
   unavailableMessage?: string;
 };
 
@@ -80,11 +127,14 @@ export async function proxyBackendSse(
   options: ProxySseOptions = {}
 ): Promise<Response> {
   const {
-    baseUrl = getBackendApiBaseUrl(),
+    baseUrl,
+    baseUrlEnvKey,
     unavailableMessage = "backend unavailable",
   } = options;
 
-  const url = `${baseUrl}${upstreamPath}`;
+  const bffHeaders = buildBffIdentityHeaders(request);
+  const resolvedBaseUrl = baseUrl ?? getBackendApiBaseUrl(baseUrlEnvKey);
+  const url = `${resolvedBaseUrl}${upstreamPath}`;
   const upstreamController = new AbortController();
 
   const onClientAbort = () => {
@@ -98,6 +148,7 @@ export async function proxyBackendSse(
       cache: "no-store",
       headers: {
         Accept: "text/event-stream",
+        ...bffHeaders,
       },
       signal: upstreamController.signal,
     });

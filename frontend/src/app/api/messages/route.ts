@@ -1,11 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getBackendApiBaseUrl, proxyBackendJson } from "@/lib/server/backend-proxy";
+import { proxyBackendJson } from "@/lib/server/backend-proxy";
 
 const MAX_BODY_BYTES = 4096;
-
-function getMessagesBaseUrl(): string {
-  return getBackendApiBaseUrl("MESSAGES_API_BASE_URL");
-}
 
 function isJsonContentType(raw: string): boolean {
   const mime = raw.split(";", 1)[0]?.trim().toLowerCase();
@@ -63,8 +59,9 @@ export async function GET(request: NextRequest) {
 
   const query = params.toString();
   return proxyBackendJson(`/messages${query ? `?${query}` : ""}`, {
-    baseUrl: getMessagesBaseUrl(),
+    baseUrlEnvKey: "MESSAGES_API_BASE_URL",
     init: { signal: request.signal },
+    request,
     unavailableMessage: "message board backend unavailable",
   });
 }
@@ -87,7 +84,7 @@ export async function POST(request: NextRequest) {
   }
 
   return proxyBackendJson("/messages", {
-    baseUrl: getMessagesBaseUrl(),
+    baseUrlEnvKey: "MESSAGES_API_BASE_URL",
     init: {
       method: "POST",
       body: result.body,
@@ -96,6 +93,7 @@ export async function POST(request: NextRequest) {
       },
       signal: request.signal,
     },
+    request,
     unavailableMessage: "message board backend unavailable",
   });
 }

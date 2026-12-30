@@ -11,6 +11,7 @@ export async function GET(
   }
   return proxyMusicJson(
     `/music/tracks/${encodeURIComponent(trackID)}/preview`,
-    { signal: request.signal }
+    { signal: request.signal },
+    request
   );
 }
