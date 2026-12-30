@@ -2,6 +2,8 @@
 
 Personal developer portfolio and case study archive built as a full-stack Go + Next.js application. I used this rehaul as a hands-on way to learn Go as a backend-focused developer while improving my frontend taste—pairing real-time streaming, caching, and SQLite persistence with a bento-style UI, dual themes, and restrained motion.
 
+![Portfolio v2 bento home interface](frontend/public/projects/portfolio-v2.jpg)
+
 ## Architecture
 
 The browser talks exclusively to same-origin Next.js App Router API routes under `frontend/src/app/api/*`, which act as a thin BFF proxy in front of the Go backend (`:8080`). Long-lived SSE streams are mounted outside the Go handler timeout middleware so JSON endpoints time out cleanly before `http.Server.WriteTimeout`.
