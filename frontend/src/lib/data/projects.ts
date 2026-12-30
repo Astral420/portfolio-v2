@@ -190,6 +190,135 @@ export const projects: Project[] = [
     ],
   },
   {
+    slug: "portfolio-v2",
+    name: "Portfolio v2",
+    tagline: "Full-stack portfolio rebuilt with Go, SQLite, SSE, and a bento Next.js UI",
+    description:
+      "A ground-up portfolio rehaul built as a practical way to learn Go as a backend-focused developer while improving frontend taste through bento layout, motion, and theming.",
+    role: "Solo Full Stack Developer",
+    period: "2026",
+    readTime: "6 min read",
+    status: "Active",
+    image: "/projects/portfolio-v2.jpg",
+    githubUrl: "https://github.com/Astral420/portfolio-v2",
+    hasDiagram: true,
+    tags: ["Go", "SQLite", "sqlc", "Chi", "SSE", "Next.js", "TypeScript", "Tailwind CSS"],
+    repos: [
+      {
+        name: "Astral420/portfolio-v2",
+        lang: "Go / TypeScript",
+        color: "#00ADD8",
+        href: "https://github.com/Astral420/portfolio-v2",
+      },
+    ],
+    callout:
+      "I used this portfolio rehaul as an opportunity to learn Go as a backend-focused developer while also improving my frontend taste. Most portfolio sites are static by default; giving this one real streams, caching, and persistence made the learning concrete.",
+    sections: [
+      {
+        id: "what-it-is",
+        heading: "What it is",
+        level: 2,
+        body: [
+          "Portfolio v2 is my personal developer site and case study archive, split into a Next.js 16 frontend and a standalone Go + SQLite backend. Instead of serving mock widgets on a static page, it powers live Spotify playback with hover audio previews, a real-time message board, a cached GitHub contribution chart, and a squarified music treemap wall.",
+          "The frontend leans into a compact bento collage inspired by the ruu.by design language, with dual color schemes, restrained motion choreography, and theme-aware inline SVG diagrams shared between cards and case study pages.",
+        ],
+      },
+      {
+        id: "why-i-built-it",
+        heading: "Why I built it",
+        level: 2,
+        body: [
+          "Coming from backend work in Python, PHP, and Node.js, I wanted a real project to learn Go idioms—context cancellation, mutex boundaries, singleflight request coalescing, graceful shutdown, and sqlc—without inventing a toy TODO API.",
+          "At the same time, backend-focused developers often treat frontend as an afterthought. Rebuilding the portfolio gave me a place to practice frontend taste: fluid typography scaling, light/dark token discipline, loading-state timing that avoids spinner flicker, and subtle interactive details that still respect reduced-motion preferences.",
+        ],
+      },
+      {
+        id: "architecture-decisions",
+        heading: "Architecture decisions",
+        level: 2,
+        body: [
+          "The repo separates a small Go HTTP service from a Next.js App Router frontend that acts as a same-origin BFF proxy. Every piece is sized for a single-node personal site while still handling real failure modes cleanly.",
+        ],
+      },
+      {
+        id: "go-backend-and-sqlite",
+        heading: "Go + Chi backend with single-conn SQLite",
+        level: 3,
+        body: [
+          "The backend uses Chi with pure-Go SQLite (modernc.org/sqlite), so it compiles without CGO and applies its embedded schema (//go:embed migrations/schema.sql) on startup. Queries are generated with sqlc in backend/internal/database, keeping SQL explicit and type-safe without an ORM.",
+          "On open, SQLite configures WAL mode, busy_timeout(5000), synchronous(NORMAL), foreign keys, and an mmap window, then pins db.SetMaxOpenConns(1) to eliminate in-process SQLITE_BUSY write contention. At the router layer, long-lived SSE endpoints are mounted outside middleware.Timeout(25s), keeping JSON handler timeouts safely below http.Server.WriteTimeout(30s).",
+        ],
+      },
+      {
+        id: "now-playing-sse-and-previews",
+        heading: "Demand-driven Spotify SSE and Deezer previews",
+        level: 3,
+        body: [
+          "Spotify OAuth2 lives behind an X-Admin-Secret header checked with crypto/subtle.ConstantTimeCompare and a single-use HttpOnly state cookie. Concurrent access-token refreshes coalesce through singleflight.Group, and rotated refresh tokens persist back to the singleton spotify_auth row in SQLite.",
+          "Rather than polling Spotify 24/7 with no visitors, subscribeNowPlaying spawns the 10-second polling goroutine only when the first SSE client connects and cancels it when the last client leaves. On track changes, the handler checks SQLite outside npMu, broadcasts track metadata immediately, and resolves missing 30-second previews from Deezer (ISRC first, artist/title search fallback) asynchronously. A generation counter (npGen) drops stale results if the track skips mid-lookup. Signed Deezer URLs are parsed for their hdnea=exp parameter (minus a 60-second buffer) and refreshed lazily on demand via singleflight.",
+        ],
+        illustration: {
+          diagram: "nowPlayingSequence",
+          alt: "Sequence diagram of demand-driven Spotify now-playing SSE polling and async Deezer preview resolution",
+          caption: "First subscriber starts polling, metadata streams immediately, and npGen prevents stale Deezer lookups from overwriting a newer track.",
+        },
+      },
+      {
+        id: "message-board-and-github-proxy",
+        heading: "Message board streams and cached GitHub GraphQL",
+        level: 3,
+        body: [
+          "The message board uses keyset cursor pagination (before + limit + 1 lookahead), strict JSON decoding (DisallowUnknownFields plus trailing-data checks), a 4 KB MaxBytesReader cap, and rune-length validation (30 for optional name, 255 for body). New posts fan out non-blockingly to bounded per-subscriber SSE channels (buffer size 16) with 25-second keep-alive comments.",
+          "Shared primitives in backend/internal/httpx provide a bounded fixed-window per-IP RateLimiter (evicting expired or oldest entries at 4,096 keys), an atomic CAS-based SSEGuard (capping active streams at 100 per endpoint), and per-write deadlines via http.NewResponseController. For GitHub contributions, the backend caches the GraphQL response in memory for 10 minutes, coalesces cold refreshes with singleflight and context.WithoutCancel, and falls back to the stale snapshot on upstream failure.",
+        ],
+      },
+      {
+        id: "nextjs-bff-and-frontend-craft",
+        heading: "Next.js BFF proxy and frontend details",
+        level: 3,
+        body: [
+          "All browser requests hit same-origin Next.js route handlers under frontend/src/app/api/* rather than talking to port 8080 directly. A shared server helper proxies JSON responses, caps POST body streams at 4 KB with Content-Type validation, and pipes SSE through a ReadableStream that cancels cleanly on client disconnect without noisy server errors. On the client, the message board also catches up on SSE reconnect.",
+          "Visual polish focuses on restraint and consistency: fluid clamp() typography and spacing tokens, dark charcoal/coral-orange and light linen/UNC-blue palettes, a circular View Transitions theme reveal on desktop only, a squarified treemap wall (Bruls, Huizing & van Wijk) for /music, a shared singleton HTMLAudioElement for hover previews with fade-in/fade-out curves, and inline theme-aware React SVG diagrams. The GitHub chart delays its loading scatter animation by 150ms so cached responses render without flicker, and holds it for at least 400ms once shown.",
+        ],
+      },
+      {
+        id: "testing-and-verification",
+        heading: "Testing and verification",
+        level: 2,
+        body: [
+          "I added focused Go unit and integration tests alongside each package using in-memory SQLite and httptest servers to catch concurrency and edge-case bugs early.",
+        ],
+        list: [
+          "Config & database: credential trimming, WAL/foreign-key pragmas, and embedded schema application.",
+          "Message board: nullable name trimming and rune limits, cursor pagination order, SSE broadcast delivery, per-IP 429 rate limiting, and SSE connection caps.",
+          "GitHub & Deezer: 10-minute TTL caching, singleflight refresh deduplication, stale snapshot fallback, cold 502 handling, and ISRC-to-search preview fallback.",
+          "Spotify: admin secret + CSRF state cookie checks, concurrent token refresh coalescing, signed hdnea=exp expiry parsing, batch draining past 100 tracks with outage stop, Retry-After handling, singleflight preview lookups, and npGen stale-result rejection.",
+          "Graceful shutdown propagates signal.NotifyContext into SSE streams and waits up to 3 seconds for active now-playing workers before closing SQLite.",
+        ],
+      },
+      {
+        id: "limitations",
+        heading: "Limitations",
+        level: 2,
+        body: [
+          "The in-memory rate limiter, SSE subscriber maps, and GitHub contribution cache assume a single Go process. Running multiple replicas would require moving pub/sub, caching, and rate limiting into shared infrastructure like Redis.",
+          "The message board is intentionally lightweight and currently has no moderation queue, spam filtering beyond per-IP rate limiting, or CAPTCHA. Single-connection SQLite trades write concurrency for zero SQLITE_BUSY errors, which is a good fit for personal-site traffic. Music audio previews depend on Deezer availability and signed URL lifetimes.",
+        ],
+      },
+      {
+        id: "core-stack",
+        heading: "Core stack",
+        level: 2,
+        list: [
+          "Backend: Go, Chi v5, modernc.org/sqlite (WAL, no CGO), sqlc, singleflight, Server-Sent Events",
+          "Integrations: Spotify Web API (OAuth2), Deezer API (30s previews via ISRC), GitHub GraphQL API",
+          "Frontend: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Framer Motion, inline SVG diagrams",
+          "API Docs: OpenAPI 3.1 spec (docs/openapi.yaml) and endpoint guides under docs/",
+        ],
+      },
+    ],
+  },
+  {
     slug: "knocksense",
     name: "KnockSense",
     tagline: "Real-time faculty monitoring and RFID smart door lock system",

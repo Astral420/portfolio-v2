@@ -750,10 +750,169 @@ export function RyzenHvVcpuSequenceDiagram() {
 }
 
 /* ============================================================
+   Portfolio v2 diagrams
+   ============================================================ */
+
+export function PortfolioV2ArchitectureDiagram() {
+  return (
+    <svg
+      viewBox="0 0 940 390"
+      className="w-full h-auto"
+      role="img"
+      aria-label="Portfolio v2 full-stack architecture connecting Next.js BFF routes, Go Chi backend, SQLite WAL storage, and external APIs"
+    >
+      {/* Column 1: Browser */}
+      <Zone x={10} y={14} w={156} h={362} label="BROWSER" />
+      <Box x={22} y={70} w={132} h={46} label="Bento UI" sub="motion · themes" labelSize={11.5} subSize={9} />
+      <Box x={22} y={194} w={132} h={46} label="EventSource" sub="SSE + catch-up" labelSize={11.5} subSize={9} />
+      <Box x={22} y={305} w={132} h={46} label="Case Studies" sub="inline SVG · audio" labelSize={11.2} subSize={9} />
+
+      {/* Column 2: Next.js BFF */}
+      <Zone x={190} y={14} w={160} h={362} label="NEXT.JS 16 · BFF" />
+      <Box x={202} y={70} w={136} h={46} label="JSON Proxy" sub="body cap · status pass" labelSize={11.2} subSize={8.8} />
+      <Box x={202} y={194} w={136} h={46} label="SSE Proxy" sub="stream · abort sync" labelSize={11.2} subSize={8.8} />
+      <Box x={202} y={305} w={136} h={46} label="App Router SSG" sub="RSC · static pages" labelSize={10.8} subSize={8.8} />
+
+      {/* Column 3: Go API */}
+      <Zone x={374} y={14} w={372} h={362} label="GO BACKEND · CHI (:8080)" bgOpacity={0.35} />
+
+      {/* Sub-zone 1: 25s JSON routes */}
+      <Zone x={400} y={42} w={332} h={110} label="25S HANDLER TIMEOUT" bg={v.box} bgOpacity={0.45} fontSize={9} />
+      <Box x={412} y={70} w={96} h={46} label="/messages" sub="GET · POST" labelSize={10.6} subSize={8.8} />
+      <Box x={518} y={70} w={96} h={46} label="/music/*" sub="OAuth · sync" labelSize={10.6} subSize={8.8} />
+      <Box x={624} y={70} w={96} h={46} label="/contributions" sub="TTL + SF" labelSize={9.8} subSize={8.8} />
+      <text x={566} y={137} textAnchor="middle" fontSize="9.2" fontWeight="500" fill={v.muted}>
+        RateLimiter · MaxBytesReader · strict JSON
+      </text>
+
+      {/* Sub-zone 2: SSE streams */}
+      <Zone x={400} y={166} w={332} h={96} label="NO TIMEOUT · SSE STREAMS" bg={v.box} bgOpacity={0.45} fontSize={9} />
+      <Box x={412} y={194} w={148} h={46} label="/messages/stream" sub="fan-out · 25s keepalive" labelSize={10.4} subSize={8.6} accent />
+      <Box x={572} y={194} w={148} h={46} label="/music/now-playing" sub="demand poller · npGen" labelSize={10.2} subSize={8.6} accent />
+      <text x={566} y={253} textAnchor="middle" fontSize="9.2" fontWeight="500" fill={v.muted}>
+        SSEGuard (max 100) · SetWriteDeadline(5s)
+      </text>
+
+      {/* Sub-zone 3: Storage & sync */}
+      <Zone x={400} y={276} w={332} h={88} label="STORAGE & SYNC" bg={v.box} bgOpacity={0.45} fontSize={9} />
+      <Box x={412} y={305} w={142} h={46} label="SQLite (WAL)" sub="sqlc · single conn · no CGO" labelSize={10.6} subSize={8.5} accent />
+      <Box x={578} y={305} w={142} h={46} label="Sync Worker" sub="2m tick · preview backfill" labelSize={10.6} subSize={8.5} />
+      <ArrowH x1={578} x2={556} y={328} />
+
+      {/* Column 4: External APIs */}
+      <Zone x={770} y={14} w={160} h={362} label="EXTERNAL APIS" />
+      <Box x={782} y={70} w={136} h={46} label="GitHub GraphQL" sub="contributions" labelSize={10.6} subSize={8.8} />
+      <Box x={782} y={194} w={136} h={46} label="Spotify Web API" sub="OAuth2 · playback" labelSize={10.6} subSize={8.8} />
+      <Box x={782} y={305} w={136} h={46} label="Deezer API" sub="ISRC · 30s previews" labelSize={10.6} subSize={8.8} />
+
+      {/* Browser <-> Next.js BFF */}
+      <ArrowH x1={154} x2={200} y={93} />
+      <BiArrowH x1={154} x2={202} y={217} />
+      <ArrowH x1={202} x2={156} y={328} dashed />
+
+      {/* Next.js BFF <-> Go API */}
+      <ArrowH x1={338} x2={398} y={93} />
+      <BiArrowH x1={338} x2={400} y={217} />
+
+      {/* Go API -> External APIs */}
+      <ArrowH x1={720} x2={780} y={93} />
+      <ArrowH x1={720} x2={780} y={217} accent />
+      <ArrowH x1={720} x2={780} y={328} />
+      {/* Sync worker also polls Spotify recently-played */}
+      <path
+        d="M 720 314 H 754 V 231 H 774"
+        fill="none"
+        stroke={v.arrow}
+        strokeWidth="1.4"
+        strokeDasharray="4 3"
+      />
+      <path d="M 780 231 l -7 -3.5 v 7 z" fill={v.arrow} />
+    </svg>
+  );
+}
+
+const NP_SEQ_LIFELINES = [
+  { x: 84, w: 104, label: "Browser" },
+  { x: 276, w: 138, label: "Spotify Handler" },
+  { x: 480, w: 120, label: "SQLite (sqlc)" },
+  { x: 666, w: 134, label: "Spotify / Deezer" },
+] as const;
+
+export function PortfolioV2NowPlayingSequenceDiagram() {
+  const [browser, handler, db, ext] = NP_SEQ_LIFELINES;
+  const lineTop = 52;
+  const lineBottom = 486;
+
+  return (
+    <svg
+      viewBox="0 0 760 540"
+      className="w-full h-auto"
+      role="img"
+      aria-label="Sequence diagram of demand-driven Spotify now-playing SSE polling and async Deezer preview resolution"
+    >
+      {/* Lifelines */}
+      {NP_SEQ_LIFELINES.map((ll) => (
+        <line
+          key={ll.label}
+          x1={ll.x}
+          y1={lineTop}
+          x2={ll.x}
+          y2={lineBottom}
+          stroke={v.zoneStroke}
+          strokeWidth="1.2"
+          strokeDasharray="4 4"
+        />
+      ))}
+
+      {/* Alt frame for preview resolution */}
+      <SeqFrame x={20} y={236} w={720} h={176} kind="alt" condition="[Preview missing or expired]" />
+
+      {/* Participant headers */}
+      {NP_SEQ_LIFELINES.map((ll) => (
+        <Box
+          key={ll.label}
+          x={ll.x - ll.w / 2}
+          y={12}
+          w={ll.w}
+          h={40}
+          label={ll.label}
+          labelSize={11.5}
+          accent={ll.label === "Spotify Handler"}
+        />
+      ))}
+
+      <SeqMsg x1={browser.x} x2={handler.x} y={88} label="1. GET /music/now-playing" />
+      <SeqSelfMsg x={handler.x} y={108} label="2. SSEGuard.Acquire() · spawn poller if first sub" />
+      <SeqMsg x1={handler.x} x2={ext.x} y={158} label="3. Poll currently-playing (10s)" />
+      <SeqMsg x1={ext.x} x2={handler.x} y={188} label="4. Track changed (id, ISRC)" dashed />
+      <SeqMsg x1={handler.x} x2={db.x} y={218} label="5. GetTrack() [outside npMu]" />
+
+      {/* Inside alt block */}
+      <SeqMsg x1={handler.x} x2={browser.x} y={272} label="6. now-playing (metadata)" dashed accent labelBg={v.box} />
+      <SeqMsg x1={handler.x} x2={ext.x} y={304} label="7. async Deezer PreviewURL(ISRC)" labelBg={v.box} />
+      <SeqMsg x1={ext.x} x2={handler.x} y={334} label="8. signed URL (hdnea=exp=...)" dashed labelBg={v.box} />
+      <SeqMsg x1={handler.x} x2={db.x} y={364} label="9. SetPreview(url, exp - 60s)" labelBg={v.box} />
+      <SeqMsg x1={handler.x} x2={browser.x} y={396} label="10. push preview if npGen ok" dashed accent labelBg={v.box} />
+
+      {/* Teardown */}
+      <SeqMsg x1={browser.x} x2={handler.x} y={444} label="11. Last client disconnects" dashed />
+      <SeqSelfMsg x={handler.x} y={462} label="12. cancel poller + in-flight preview lookup" />
+
+      {/* Summary note */}
+      <rect x={80} y={498} width={600} height={30} rx="8" fill={v.zoneBg} stroke={v.zoneStroke} />
+      <text x={380} y={517} textAnchor="middle" fontSize="10.4" fontWeight="500" fill={v.secondary}>
+        Stale preview lookups from skipped tracks are dropped by the npGen generation counter.
+      </text>
+    </svg>
+  );
+}
+
+/* ============================================================
    Registry & helpers
    ============================================================ */
 
 const DIAGRAM_MAP: Record<string, () => React.JSX.Element> = {
+  "portfolio-v2": PortfolioV2ArchitectureDiagram,
   knocksense: KnockSenseDiagram,
   cardflow: CardFlowDiagram,
   jobswipe: JobSwipeDiagram,
@@ -771,6 +930,7 @@ const HERO_DIAGRAM_MAP: Record<
 
 const ILLUSTRATION_DIAGRAM_MAP = {
   vcpuSequence: RyzenHvVcpuSequenceDiagram,
+  nowPlayingSequence: PortfolioV2NowPlayingSequenceDiagram,
 } as const;
 
 export type IllustrationDiagramName = keyof typeof ILLUSTRATION_DIAGRAM_MAP;

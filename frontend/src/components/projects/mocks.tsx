@@ -12,6 +12,10 @@ const PROJECT_IMAGES: Record<string, { src: string; alt: string }> = {
     src: "/projects/ryzenhv-architecture.svg",
     alt: "RyzenHV Docker Desktop integration architecture diagram",
   },
+  "portfolio-v2": {
+    src: "/projects/portfolio-v2.jpg",
+    alt: "Portfolio v2 bento home interface with live message board, now-playing card, and GitHub contributions graph",
+  },
   knocksense: {
     src: "/projects/knocksense.webp",
     alt: "KnockSense faculty monitoring and RFID smart lock interface",
