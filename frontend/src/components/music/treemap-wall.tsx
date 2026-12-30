@@ -147,6 +147,87 @@ function recencyWeight(index: number): number {
   return Math.max(260, Math.round(1000 * Math.pow(0.955, index)));
 }
 
+/** Splits the wall around floating top/bottom chrome and packs weighted rects via squarify. */
+function layoutWallRects(
+  weights: number[],
+  box: { w: number; h: number },
+  topHole: HoleRect | null,
+  bottomHole: HoleRect | null
+): TileRect[] {
+  const n = weights.length;
+  if (n === 0) return [];
+
+  const topY = topHole ? topHole.y + topHole.h : 0;
+  const bottomY = bottomHole ? bottomHole.y : box.h;
+  const centerH = Math.max(0, bottomY - topY);
+
+  const regions: TileRect[] = [];
+
+  const hasTopSides = Boolean(topHole && topHole.w < box.w);
+  const hasBottomSides = Boolean(bottomHole && bottomHole.w < box.w);
+
+  if (hasTopSides && topHole) {
+    const leftW =
+      hasBottomSides && bottomHole ? Math.min(topHole.x, bottomHole.x) : topHole.x;
+    const rightEdge =
+      hasBottomSides && bottomHole
+        ? Math.max(topHole.x + topHole.w, bottomHole.x + bottomHole.w)
+        : topHole.x + topHole.w;
+    const rightW = box.w - rightEdge;
+
+    if (leftW >= 96) regions.push({ x: 0, y: 0, w: leftW, h: box.h });
+    if (rightW >= 96) regions.push({ x: rightEdge, y: 0, w: rightW, h: box.h });
+    if (centerH >= 72) {
+      regions.push({
+        x: leftW,
+        y: topY,
+        w: Math.max(0, rightEdge - leftW),
+        h: centerH,
+      });
+    }
+  } else if (centerH >= 72) {
+    regions.push({ x: 0, y: topY, w: box.w, h: centerH });
+  }
+
+  if (regions.length === 0) regions.push({ x: 0, y: 0, w: box.w, h: box.h });
+
+  const areas = regions.map((r) => r.w * r.h);
+  const total = areas.reduce((a, b) => a + b, 0);
+  const counts = areas.map((a) => Math.max(1, Math.round((a / total) * n)));
+  let drift = n - counts.reduce((a, b) => a + b, 0);
+  const byArea = areas.map((a, i) => ({ a, i })).sort((p, q) => q.a - p.a);
+  let k = 0;
+  while (drift !== 0 && k < n * 2) {
+    const i = byArea[k % byArea.length].i;
+    if (drift > 0) {
+      counts[i] += 1;
+      drift -= 1;
+    } else if (counts[i] > 1) {
+      counts[i] -= 1;
+      drift += 1;
+    }
+    k += 1;
+  }
+
+  const out: TileRect[] = [];
+  let start = 0;
+  regions.forEach((r, ri) => {
+    const chunk = weights.slice(start, start + counts[ri]);
+    if (chunk.length === 0) return;
+    start += chunk.length;
+    const rects = squarify(chunk, r.w, r.h, 6);
+    for (const rect of rects) {
+      out.push({
+        x: rect.x + r.x,
+        y: rect.y + r.y,
+        w: rect.w,
+        h: rect.h,
+      });
+    }
+  });
+  return out;
+}
+
 function FallbackCover({ label }: { label: string }) {
   const initials = label
     .split(/\s+/)
@@ -523,85 +604,21 @@ export function TreemapWall() {
   const placed = useMemo<Placement[]>(() => {
     if (!box || !hasEnough) return [];
 
-    const topY = topHole ? topHole.y + topHole.h : 0;
-    const bottomY = bottomHole ? bottomHole.y : box.h;
-    const centerH = Math.max(0, bottomY - topY);
-
-    const regions: TileRect[] = [];
-
-    const hasTopSides = Boolean(topHole && topHole.w < box.w);
-    const hasBottomSides = Boolean(bottomHole && bottomHole.w < box.w);
-
-    if (hasTopSides && topHole) {
-      const leftW =
-        hasBottomSides && bottomHole ? Math.min(topHole.x, bottomHole.x) : topHole.x;
-      const rightEdge =
-        hasBottomSides && bottomHole
-          ? Math.max(topHole.x + topHole.w, bottomHole.x + bottomHole.w)
-          : topHole.x + topHole.w;
-      const rightW = box.w - rightEdge;
-
-      if (leftW >= 96) regions.push({ x: 0, y: 0, w: leftW, h: box.h });
-      if (rightW >= 96) regions.push({ x: rightEdge, y: 0, w: rightW, h: box.h });
-      if (centerH >= 72) {
-        regions.push({
-          x: leftW,
-          y: topY,
-          w: Math.max(0, rightEdge - leftW),
-          h: centerH,
-        });
-      }
-    } else if (centerH >= 72) {
-      regions.push({ x: 0, y: topY, w: box.w, h: centerH });
-    }
-
-    if (regions.length === 0) regions.push({ x: 0, y: 0, w: box.w, h: box.h });
-
-    const n = ranked.length;
-    const areas = regions.map((r) => r.w * r.h);
-    const total = areas.reduce((a, b) => a + b, 0);
-    const counts = areas.map((a) => Math.max(1, Math.round((a / total) * n)));
-    let drift = n - counts.reduce((a, b) => a + b, 0);
-    const byArea = areas.map((a, i) => ({ a, i })).sort((p, q) => q.a - p.a);
-    let k = 0;
-    while (drift !== 0 && k < n * 2) {
-      const i = byArea[k % byArea.length].i;
-      if (drift > 0) {
-        counts[i] += 1;
-        drift -= 1;
-      } else if (counts[i] > 1) {
-        counts[i] -= 1;
-        drift += 1;
-      }
-      k += 1;
-    }
-
-    const out: Placement[] = [];
-    let start = 0;
-    regions.forEach((r, ri) => {
-      const chunk = ranked.slice(start, start + counts[ri]);
-      if (chunk.length === 0) return;
-      start += chunk.length;
-      const rects = squarify(
-        chunk.map((nd) => nd.weight),
-        r.w,
-        r.h,
-        6
-      );
-      chunk.forEach((node, i) => {
-        out.push({
-          node,
-          rect: {
-            x: rects[i].x + r.x,
-            y: rects[i].y + r.y,
-            w: rects[i].w,
-            h: rects[i].h,
-          },
-        });
-      });
-    });
-    return out;
+    const rects = layoutWallRects(
+      ranked.map((nd) => nd.weight),
+      box,
+      topHole,
+      bottomHole
+    );
+    return ranked.map((node, i) => ({ node, rect: rects[i] }));
   }, [ranked, box, topHole, bottomHole, hasEnough]);
+
+  const skeletonRects = useMemo<TileRect[]>(() => {
+    if (!box || !loading || hasEnough) return [];
+    const count = mode === "tracks" ? 24 : 20;
+    const weights = Array.from({ length: count }, (_, i) => recencyWeight(i));
+    return layoutWallRects(weights, box, topHole, bottomHole);
+  }, [box, loading, hasEnough, mode, topHole, bottomHole]);
 
   const startTrackSpotlight = useCallback(
     async (node: WallNode) => {
@@ -784,50 +801,62 @@ export function TreemapWall() {
     <>
       <div className="fm-wall" ref={wallRef} data-ready={box ? "true" : "false"}>
         {!hasEnough ? (
-          <div className="fm-empty-wrap">
-            {loadError ? (
-              <div
-                className="fm-error-stage rise-in"
-                role="status"
-                aria-live="polite"
-                aria-label={`${loadError.status ?? "Offline"} ${loadError.label}`}
-              >
-                <div className="http-status-emoji http-status-emoji-lg" aria-hidden="true">
-                  <DizzyFaceIcon width={88} height={88} strokeWidth={1.5} />
+          loading ? (
+            <div className="fm-skeleton-grid" role="status" aria-live="polite" aria-busy="true">
+              <span className="sr-only">Loading listening history...</span>
+              {skeletonRects.map((rect, idx) => (
+                <div
+                  key={`skel-${mode}-${idx}`}
+                  className="fm-skeleton-tile"
+                  aria-hidden="true"
+                  style={{
+                    left: `${rect.x}px`,
+                    top: `${rect.y}px`,
+                    width: `${rect.w}px`,
+                    height: `${rect.h}px`,
+                    animationDelay: `${(idx % 6) * 0.09}s`,
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="fm-empty-wrap">
+              {loadError ? (
+                <div
+                  className="fm-error-stage rise-in"
+                  role="status"
+                  aria-live="polite"
+                  aria-label={`${loadError.status ?? "Offline"} ${loadError.label}`}
+                >
+                  <div className="http-status-emoji http-status-emoji-lg" aria-hidden="true">
+                    <DizzyFaceIcon width={88} height={88} strokeWidth={1.5} />
+                  </div>
+                  <div className="http-status-stack">
+                    <span className="http-status-code http-status-code-lg">
+                      {loadError.status !== null ? loadError.status : "OFFLINE"}
+                    </span>
+                    <span className="http-status-meta http-status-meta-lg">
+                      {loadError.label}
+                    </span>
+                  </div>
                 </div>
-                <div className="http-status-stack">
-                  <span className="http-status-code http-status-code-lg">
-                    {loadError.status !== null ? loadError.status : "OFFLINE"}
-                  </span>
-                  <span className="http-status-meta http-status-meta-lg">
-                    {loadError.label}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="bento-card fm-empty-card rise-in" role="status" aria-live="polite">
-                <div className="fm-empty-icon" aria-hidden="true">
-                  {loading ? (
-                    <LoaderCircle className="fm-spin" strokeWidth={1.8} />
-                  ) : (
+              ) : (
+                <div className="bento-card fm-empty-card rise-in" role="status" aria-live="polite">
+                  <div className="fm-empty-icon" aria-hidden="true">
                     <Disc3 strokeWidth={1.8} />
-                  )}
-                </div>
-                <h2 className="fm-empty-title">
-                  {loading
-                    ? "Loading listening history..."
-                    : "Waiting for the dev to play some music"}
-                </h2>
-                <p className="fm-empty-sub">
-                  {loading
-                    ? "Fetching recently played tracks, artists, and albums from Spotify sync."
-                    : ranked.length === 0
+                  </div>
+                  <h2 className="fm-empty-title">
+                    Waiting for the dev to play some music
+                  </h2>
+                  <p className="fm-empty-sub">
+                    {ranked.length === 0
                       ? "No listening history synced yet. The collage appears once at least 10 items are played."
                       : `${ranked.length} of ${MIN_COLLAGE_ITEMS} played — the collage fills up once at least ${MIN_COLLAGE_ITEMS} ${mode} are logged.`}
-                </p>
-              </div>
-            )}
-          </div>
+                  </p>
+                </div>
+              )}
+            </div>
+          )
         ) : (
           placed.map(({ node, rect }) => {
             const d = Math.sqrt(rect.w * rect.h);

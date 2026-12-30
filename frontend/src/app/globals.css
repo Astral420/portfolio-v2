@@ -2565,6 +2565,51 @@ a.bento-link:hover,
   pointer-events: none;
 }
 
+.fm-skeleton-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fm-skeleton-tile {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    110deg,
+    var(--surface-muted) 20%,
+    color-mix(in srgb, var(--surface-border-hover) 62%, var(--surface-muted)) 48%,
+    var(--surface-muted) 76%
+  );
+  background-size: 220% 100%;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--stroke-edge) 75%, transparent),
+    0 4px 12px rgb(0 0 0 / 0.1);
+  animation: fm-shimmer 1.65s ease-in-out infinite;
+}
+
+[data-color-scheme="light"] .fm-skeleton-tile {
+  background: linear-gradient(
+    110deg,
+    var(--surface-muted) 20%,
+    color-mix(in srgb, var(--surface-card) 82%, var(--surface-muted)) 48%,
+    var(--surface-muted) 76%
+  );
+  background-size: 220% 100%;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--stroke-edge) 85%, transparent),
+    0 4px 12px rgb(72 66 48 / 0.08);
+}
+
+@keyframes fm-shimmer {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -40% 0;
+  }
+}
+
 .fm-empty-card {
   pointer-events: auto;
   display: flex;
@@ -3268,6 +3313,11 @@ a.bento-link:hover,
 
   .fm-spin {
     animation: none;
+  }
+
+  .fm-skeleton-tile {
+    animation: none;
+    background: var(--surface-muted);
   }
 
   .fm-glare,
