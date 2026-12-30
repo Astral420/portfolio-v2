@@ -1,0 +1,149 @@
+name: Backend Test & Deploy
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Go backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests with race detector
+        run: go test -race -count=1 ./...
+
+  deploy:
+    name: Build ARM64 & deploy to OCI
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Cross-compile static Linux ARM64 binary
+        working-directory: backend
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o ../portfolio-backend \
+            ./cmd/server
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb
+          sudo dpkg -i /tmp/cloudflared.deb
+          rm -f /tmp/cloudflared.deb
+
+      - name: Configure SSH over Cloudflare Tunnel
+        env:
+          OCI_SSH_HOST: ${{ secrets.OCI_SSH_HOST }}
+          OCI_SSH_USER: ${{ secrets.OCI_SSH_USER }}
+          OCI_SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          OCI_SSH_KNOWN_HOSTS: ${{ secrets.OCI_SSH_KNOWN_HOSTS }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          if [ -z "$OCI_SSH_HOST" ] || [ -z "$OCI_SSH_USER" ] || [ -z "$OCI_SSH_PRIVATE_KEY" ]; then
+            echo "Missing required secrets: OCI_SSH_HOST, OCI_SSH_USER, and OCI_SSH_PRIVATE_KEY"
+            exit 1
+          fi
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$OCI_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+
+          PROXY_CMD="cloudflared access ssh --hostname %h"
+          if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+            PROXY_CMD="cloudflared access ssh --id $CF_ACCESS_CLIENT_ID --secret $CF_ACCESS_CLIENT_SECRET --hostname %h"
+          fi
+
+          STRICT_CHECK="accept-new"
+          if [ -n "$OCI_SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$OCI_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            chmod 644 "$HOME/.ssh/known_hosts"
+            STRICT_CHECK="yes"
+          fi
+
+          cat > "$HOME/.ssh/config" <<EOF
+          Host oci-deploy
+            HostName $OCI_SSH_HOST
+            User $OCI_SSH_USER
+            IdentityFile $HOME/.ssh/id_ed25519
+            IdentitiesOnly yes
+            StrictHostKeyChecking $STRICT_CHECK
+            ProxyCommand $PROXY_CMD
+          EOF
+          chmod 600 "$HOME/.ssh/config"
+
+      - name: Upload binary and restart systemd service
+        run: |
+          scp portfolio-backend oci-deploy:/tmp/portfolio-backend.new
+          ssh oci-deploy 'bash -s' <<'EOF'
+            set -euo pipefail
+            sudo install -o root -g root -m 0755 /tmp/portfolio-backend.new /usr/local/bin/portfolio-backend
+            rm -f /tmp/portfolio-backend.new
+            sudo systemctl restart portfolio-backend
+            for i in $(seq 1 10); do
+              if curl -fsS http://127.0.0.1:8080/health | grep -qx "ok"; then
+                echo "Backend healthy!"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Health check failed; recent logs:"
+            sudo journalctl -u portfolio-backend -n 30 --no-pager
+            exit 1
+          EOF
+
+      - name: Clean up SSH credentials
+        if: always()
+        run: rm -rf "$HOME/.ssh/id_ed25519" "$HOME/.ssh/config" portfolio-backend
